@@ -97,6 +97,20 @@ import send from '@uniweb/icons/families/lu/send.js'   // a dependency: npm inst
 
 A name written in your code (`<Icon name="search" />`) is fetched the same way: until the browser has it, a prerendered page can show an empty box in its place. Other props: `url`, `size` (default `'24'`), `className`.
 
+## Structured data
+
+The site's and the page's JSON-LD are framework's: every prerendered page's head states the site, its publisher (`site.yml` `seo.publisher`), the page and its breadcrumb trail. Write none of those. What a section shows, only its type knows, so it states that with kit, in its render, from the content it draws:
+
+```jsx
+import { StructuredData, useStructuredDataIds, stripTags } from '@uniweb/kit'
+const ids = useStructuredDataIds(block)          // { site, publisher, page }: the head's @ids
+<StructuredData data={{ '@type': 'FAQPage', '@id': ids.page, mainEntity: content.items.map((item) => ({
+  '@type': 'Question', name: stripTags(item.title),
+  acceptedAnswer: { '@type': 'Answer', text: stripTags(item.paragraphs.join(' ')) } })) }} />
+```
+
+Never a `<script type="application/ld+json">` of your own: `stripTags` gives back the literal `<` of `&lt;`, so an author's `</script>` ends a hand-written script on the prerendered page, and what follows runs. `StructuredData` escapes it, adds `@context` and drops empty values. Business facts (address, hours, coordinates) belong in a record of `@std/location`, which the section showing it states.
+
 ## Section wrapper and sticky
 
 The runtime wraps every section in a bare `<section>` with its background, and a context class when the section pins `theme:` — no padding of its own to reset. `Type.className` adds classes to that wrapper; `Type.as` changes its tag. The built-in layout already wraps the header area in `<header>` and the footer area in `<footer>`, so `Header.as = 'header'` gives a header in a header. Use `as` to say something the layout doesn't:
