@@ -25,10 +25,14 @@ colors:
 #     - url: https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap
 
 # ─── Page Background ──────────────────────────────────────────────────────────
-# Background applied to the page body. Any CSS background value.
+# The page behind the sections; `section` when unset, so it matches them.
+# A token follows light and dark; a palette shade or any CSS value stays the same
+# in both, so give one for each scheme on a site with a dark one.
 
-# background: '#fafaf9'
-# background: 'linear-gradient(to bottom, #fafaf9, white)'
+# background: muted
+# background: primary-50
+# background: { light: primary-50, dark: primary-950 }
+# background: 'linear-gradient(to bottom, var(--section), var(--muted))'
 
 # ─── Appearance ────────────────────────────────────────────────────────────────
 # Color scheme support. Simple value: light, dark, or system.

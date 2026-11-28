@@ -60,6 +60,7 @@ colors:
 contexts:
   light: { section: '#fafaf9' }
 appearance: { default: light, allowToggle: true }
+background: muted             # the page behind the sections, `section` when unset: a token follows light/dark, or { light: primary-50, dark: primary-950 }
 fonts: { heading: "'Inter', system-ui, sans-serif", body: "'Inter', system-ui, sans-serif" }
 inline: { callout: { color: var(--accent), font-weight: '600' } }
 vars: { radius: 0.75rem }
