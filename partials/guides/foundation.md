@@ -110,7 +110,7 @@ const ids = useStructuredDataIds(block)          // { site, publisher, page }: t
   acceptedAnswer: { '@type': 'Answer', text: stripTags(item.paragraphs.join(' ')) } })) }} />
 ```
 
-Never a `<script type="application/ld+json">` of your own: `stripTags` gives back the literal `<` of `&lt;`, so an author's `</script>` ends a hand-written script on the prerendered page, and what follows runs. `StructuredData` escapes it, adds `@context` and drops empty values. Business facts (address, hours, coordinates) belong in a record of `@std/location`, which the section showing it states.
+Never a `<script type="application/ld+json">` of your own: `stripTags` gives back the literal `<` of `&lt;`, so an author's `</script>` ends a hand-written script on the prerendered page, and what follows runs. `StructuredData` escapes it, adds `@context` and drops empty values. A standard record states itself in one call, its type's mapping with the page's `@id`s: `<StructuredData data={recordStructuredData(block, '@std/location', place, { type: 'Dentist' })} />` (`{ main: true }` on the record's own page; `reference/kit-reference.md` § StructuredData lists the eight types). So business facts (address, hours, coordinates) belong in a record of `@std/location`, never a section's data block.
 
 ## Section wrapper and sticky
 
