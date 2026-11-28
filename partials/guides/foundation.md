@@ -83,11 +83,12 @@ Things you won't discover from exports:
 **An icon your code draws is imported**, so it is in the page from the first render, with nothing to fetch:
 
 ```jsx
-import send from '@uniweb/icons/families/lu/send.js'   // a dependency: npm install @uniweb/icons
-<Icon svg={send} size="18" />
+import { LuSend, LuMapPin } from '@uniweb/icons/lu'   // a dependency: npm install @uniweb/icons
+<LuSend size={18} />                                  // size defaults to 1em
+<LuMapPin className="text-link" />
 ```
 
-`@uniweb/icons` holds Lucide (`lu`), Heroicons (`hi`, `hi2`) and Feather (`fi`), the same drawings an author's names get, named as the corpus spells them (`building2.js`). For another family, import its SVG as a string, or its component, from that family's own package. **An icon an author names arrives as a name**, and `<Icon>` fetches it, since a site has no build:
+`@uniweb/icons` holds Lucide (`/lu`), Heroicons (`/hi`, `/hi2`) and Feather (`/fi`), each icon a component under its react-icons name, so `react-icons/lu` becomes `@uniweb/icons/lu` with nothing else changed. They are the same drawings an author's names get, drawn by kit's `<Icon>`, and a build keeps only what you import. The path names the family because a prefix can name two (`HiArrowDown` is in Heroicons v1 and v2). The drawing as a string, for a map of icons: `import send from '@uniweb/icons/families/lu/send.js'`, then `<Icon svg={send} />`. For another family, use that family's own package. **An icon an author names arrives as a name**, and `<Icon>` fetches it, since a site has no build:
 
 ```jsx
 {content.icons.map((icon, i) => <Icon key={i} {...icon} />)}   // the section's markdown
