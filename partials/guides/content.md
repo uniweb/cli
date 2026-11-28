@@ -184,12 +184,15 @@ For richer navigation use a `yaml:nav` block — `[{ label, href, icon, text, ch
 
 ### Section backgrounds
 
+A band of another color is a theme, not a background: `theme: medium` (or a site's own surface, `theme: brand`) follows light and dark and changes the tokens of what sits on it. A background is media or art behind the content, its colors in the theme's words: a palette shade (`primary-900`, `neutral-900/40`) or a token (`section`, `card`, `muted`, `primary`), never CSS.
+
 ```yaml
 background: /images/hero.jpg                             # image
 background: /videos/hero.mp4                             # video
-background: linear-gradient(135deg, #667eea, #764ba2)    # gradient — quote if it contains #
-background: '#1a1a2e'                                    # color (quote)
-background: primary-900                                  # palette token (bare name or var())
+background: primary-900                                  # a palette shade
+background: card                                         # a token: follows the context and the scheme
+background:
+  gradient: { start: primary-700, end: primary-950, angle: 135 }   # ends in the theme's words
 background:
   image: { src: /img.jpg, position: center top }
   overlay: { enabled: true, type: dark, opacity: 0.5 }
@@ -198,7 +201,7 @@ background:
   overlay:                                               # a fading overlay; every gradient field optional
     enabled: true
     opacity: 1                                           # 0.5 when left out, on the gradient too
-    gradient: { angle: 90, start: 'rgba(0,0,0,0.8)', startPosition: 0, end: 'rgba(0,0,0,0)', endPosition: 60 }
+    gradient: { angle: 90, start: neutral-950/80, startPosition: 0, end: transparent, endPosition: 60 }
 background:
   video: { src: /videos/hero.mp4, poster: /images/hero.jpg }
 ```
