@@ -32,7 +32,7 @@ export default function Hero({ content, params, block }) {
 
 One `type:` for the author, as many renderings as the design needs. Name each option for what it does (`split`, `media-right`): an author picks it on a section about any subject, whose words and picture are content.
 
-**Content is an offer, not a contract.** As the developer: a section type takes what it expects from `content` — the first paragraph if it needs one, every paragraph or every item only when showing them all is the point — and neither touches nor reacts to the rest. `meta.js content:` says what the type *reads*, not what a section may hold, and a param combination that leaves some content unused is normal. As the author: write what the type reads; extra content isn't a goal. The tolerance exists so that switching `type:` or a `variant` is a one-line trial — change it, compare, switch back — with nothing to rewrite first. When you make such a switch, don't strip what the new rendering ignores; whether it stays is the author's decision once the trial is settled.
+**Content is an offer, not a contract.** As the developer: a section type takes what it expects from `content` — the first paragraph if it needs one, every paragraph or every item only when showing them all is the point — and neither touches nor reacts to the rest. `meta.js content:` says what the type *reads*, not what a section may hold, and a param combination that leaves some content unused is normal. As the author: write what the type reads; extra content isn't a goal. The tolerance exists so that switching `type:` or a `variant` is a one-line trial — change it, compare, switch back — with nothing to rewrite first.
 
 The principles to reason from when a table in §2 doesn't cover the case:
 
@@ -56,7 +56,6 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 | `npm update` / `pnpm update` the `@uniweb/*` packages; `npx uniweb update` | `npx uniweb@latest update --yes` (`--yes` because there is no terminal to answer the prompt). The packages are a matched set and AGENTS.md updates with them. Without `@latest` it runs the CLI the project already pins and reports "aligned". | `status` and `doctor` name the drift |
 | Assume `localhost:5173`; run `npm run dev` inside the site | `uniweb dev` serves the site you are in (from the workspace root, the first, with a notice); read `Serving <site> at <url>`. `uniweb dev --status` / `--stop` know only that server. | wrong server, silent |
 | Read `foundation:` in `site.yml` as a path | A **package name**. Follow the `file:` dep in the site's `package.json`. `@org/name@1.2.3` means the source is not in this repo. | the build: `did not resolve` |
-| Trust directory names for the workspace layout | `pnpm-workspace.yaml` globs decide (§3.2). | — |
 | `main.jsx`; JSX in a `.js` file | `main.js` is plain JS; JSX lives in `.jsx`. | build stops |
 | Guess which section types exist or what a param is called | `ls <foundation>/sections/`, `cat …/<Type>/meta.js`. Every foundation's vocabulary is different; `uniweb docs --from-source` writes it all to `COMPONENTS.md`. | red box / silent |
 | Predict what markdown parses to | `uniweb inspect <file>` prints the shape. | silent (wrong field) |
@@ -105,7 +104,8 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 | `window.location.href = '/fr'` to switch language | `<Link reload href={website.getLocaleUrl('fr')}>` or `website.switchLocale('fr')`. | base-path bug |
 | `useEffect(() => fetch(…))` for records | Declare the key in `meta.js data:`; it arrives in `content.data`, prerendered. | prerenders as loading |
 | `new Date()`, `Date.now()` or `Math.random()` while rendering: a calendar file's `DTSTAMP`, an id | A section renders in the build and again in the browser, so take it from content: the record's date, its `$name`. Only what follows the visitor's clock (open now, upcoming) reads the clock. | silent: each build writes its own time into the pages |
-| `<Icon icon="lu-send" />` for an icon your section always shows | Import it (`uniweb guide foundation` § Icon). A name is for an icon content supplies at runtime: markdown, a param, a record's field. | silent; blank until the browser fetches it |
+| `react-icons/lu`, or `<Icon icon="lu-send" />`, for an icon your code always draws | `import { LuSend } from '@uniweb/icons/lu'`: react-icons' names, the drawings authors' icons use. A name is for an icon content supplies: markdown, a param, a record's field. | silent; blank until fetched |
+| A `<script type="application/ld+json">` by hand | Kit's `<StructuredData data={…} />`; the site's and page's are written for you. | XSS |
 | A `Button` or `Card` in `sections/` | `components/`. Everything at the root of `sections/` becomes author vocabulary. | appears in the section picker |
 | Helpers that take `{ content, params }` | Ordinary props. That signature is for section types only. | — |
 | One section type per visual variant; or one with a conditional tree inside | A front desk (§1): one `type:`, a `variant` param, workers in `components/` with ordinary props. | author vocabulary bloats; variants invisible to the editor |
@@ -125,7 +125,7 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 
 | By reflex you'd… | Here | Signal |
 |---|---|---|
-| `bg-white` / `bg-gray-900` on the section | `background:` in frontmatter; the runtime paints it. | breaks in dark context |
+| `bg-white` / `bg-gray-900` on the section; `background: var(--muted)` for a band | A band is `theme: medium` or a context `theme.yml` names; `background:` takes `primary-50`, `card`. | breaks in dark context |
 | `dark:text-white`, `isDark ? … : …` | Tokens adapt per **section context** (`theme:` on the section): `text-heading`, `text-body`, `bg-section`, `bg-card`, `border-border`. | breaks in context |
 | `text-slate-900`, `text-blue-600` | Tokens, or palette shades from `theme.yml`: `text-primary-600`, `bg-neutral-100`. | silent |
 | `:root { --brand: #… }` | `theme.yml colors:` → 11 shades + semantic tokens. | bypasses theming |
@@ -256,7 +256,7 @@ content = { title, pretitle, subtitle, paragraphs, links, images, icons, videos,
 
 **Backgrounds and theme are frontmatter.** `background:` takes an image, video, palette shade or token, or an object (`image`, `video`, `gradient`, `overlay`); `theme: light | medium | dark` or the site's own, or a map of tokens (`section: neutral-100`).
 
-**Pages.** `pages/<name>/` → `/<name>`; a name or `slug:` holding `?`, `#` or `%` stops the build. `page.yml`: `title`, `description`, `id`, `order`, `sections: [a, b, ...]`, `pages: [...]`, `nest`, `redirect`, `slug: { fr: … }`, `hidden` (left out, in dev unless `--hidden`; takes the pages below it), `hideIn` (nav only), `knowledge` (agent-only, never rendered, not a security control), `query` / `fetch`, `seo`, `layout`. `folder.yml` for a directory *of pages*. Numeric prefixes (a number then a dash) order section files, page files and page directories and never reach a URL: `2-about/` is `/about`, and `pages:`/`index:` name it `about`; `2.5-x.md` slots between; `3d-printing` has no number. Config cascades `page.yml → folder.yml → site.yml → foundation`. `layout/header.md`, `footer.md` render on every page — a markdown list is the nav, a standalone link the CTA, `yaml:nav` for richer menus. Child sections: `@child.md` + `nest: { parent: [child] }`.
+**Pages.** `pages/<name>/` → `/<name>`; a name or `slug:` holding `?`, `#` or `%` stops the build. `page.yml`: `title`, `description`, `id`, `order`, `sections: [a, b, ...]`, `pages: [...]`, `nest`, `redirect`, `slug: { fr: … }`, `hidden` (left out, in dev unless `--hidden`; takes the pages below it), `hideIn` (nav only), `knowledge` (agent-only, never rendered, not a security control), `query` / `fetch`, `seo`, `layout`. Numeric prefixes (a number then a dash) order section files, page files and page directories and never reach a URL: `2-about/` is `/about`, and `pages:`/`index:` name it `about`; `2.5-x.md` slots between; `3d-printing` has no number. Config cascades `page.yml → folder.yml → site.yml → foundation`. `layout/header.md`, `footer.md` render on every page — a markdown list is the nav, a standalone link the CTA, `yaml:nav` for richer menus. Child sections: `@child.md` + `nest: { parent: [child] }`.
 
 **`site.yml`.** `index`, `pages`, `foundation`, `extensions`, `paths`, `placeholders`, `languages`, `services`, `agents`, `seo` (`origin`: scheme + host, `image`: 1200×630), `favicon`, `touchIcon`. Everything in `site.yml` and `queries.yml` ships to the browser — **never a secret**.
 

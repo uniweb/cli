@@ -184,7 +184,7 @@ For richer navigation use a `yaml:nav` block — `[{ label, href, icon, text, ch
 
 ### Section backgrounds
 
-A band of another color is a theme, not a background: `theme: medium` (or a site's own surface, `theme: brand`) follows light and dark and changes the tokens of what sits on it. A background is media or art behind the content, its colors in the theme's words: a palette shade (`primary-900`, `neutral-900/40`) or a token (`section`, `card`, `muted`, `primary`), never CSS.
+A band of another color is a theme, not a background: `theme: medium` (or a context the site names, `theme: brand`) follows light and dark and changes the tokens of what sits on it. A background is media or art behind the content, its colors in the theme's words: a palette shade (`primary-900`, `neutral-900/40`) or a token (`section`, `card`, `muted`, `primary`), never CSS.
 
 ```yaml
 background: /images/hero.jpg                             # image
