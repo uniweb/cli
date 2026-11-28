@@ -1751,6 +1751,12 @@ ${colors.bright}Usage:${colors.reset}
   uniweb dev --status         Print the running dev server's address
   uniweb dev --stop           Stop the running dev server
   uniweb dev --published      This copy, against the services of the site as published
+  uniweb dev --hidden         Also show what is hidden, marked as hidden
+
+A hidden section or page (\`hidden: true\`) and a draft record (\`draft: true\`)
+are left out here, as on the published site and in the app's preview.
+\`--hidden\` shows them while you work on them, each hidden section and page
+marked, so none passes for part of the published page.
 
 \`--published\` serves your foundation and pages, with live reload, against
 the services of the site as you published it to the backend you are logged

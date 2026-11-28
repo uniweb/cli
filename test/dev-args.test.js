@@ -9,7 +9,7 @@ import { readDevArgs } from '../src/commands/dev.js'
 import { checkFlags } from '../src/utils/flag-guard.js'
 
 test('`--port 5199` is a port, not a site named 5199', () => {
-  assert.deepEqual(readDevArgs(['--port', '5199']), { site: null, port: 5199, status: false, stop: false, published: false })
+  assert.deepEqual(readDevArgs(['--port', '5199']), { site: null, port: 5199, status: false, stop: false, published: false, hidden: false })
   assert.equal(readDevArgs(['--port=5199']).port, 5199)
 })
 
@@ -35,4 +35,12 @@ test('an unknown flag is refused, by name — the flags it does take are not', (
   assert.match(checkFlags('dev', ['--open']).message, /Unknown flag `--open` for `uniweb dev`/)
   assert.equal(checkFlags('dev', ['--port', '5199', '--site', 'docs', '--status']), null)
   assert.equal(checkFlags('dev', ['--org', '@acme', '--personal']), null)
+})
+
+test('--hidden starts a server that shows what is hidden, so it asks nothing of a running one', () => {
+  assert.equal(readDevArgs(['--hidden']).hidden, true)
+  assert.equal(readDevArgs(['--hidden', 'docs']).site, 'docs')
+  assert.match(readDevArgs(['--hidden', '--status']).error, /`--hidden` starts a dev server/)
+  assert.match(readDevArgs(['--hidden', '--stop']).error, /`--hidden` starts a dev server/)
+  assert.equal(checkFlags('dev', ['--hidden', '--published']), null)
 })

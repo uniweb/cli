@@ -16,6 +16,7 @@
  *   uniweb dev --status         Print the running dev server's address
  *   uniweb dev --stop           Stop the running dev server
  *   uniweb dev --published      This copy, against the services of the site as published
+ *   uniweb dev --hidden         Also show what is hidden, marked: hidden sections and pages, draft records
  *
  * ⭐ `--published` SERVES THE WORKING COPY AGAINST THE SITE AS PUBLISHED. Its foundation and pages
  * are this copy's, with live reload; its services — its own backend, its records, its forms — are
@@ -32,6 +33,13 @@
  * site points at the running server rather than starting another on another port, and `--stop`
  * asks it to stop, which it does with exit 0. ⛔ Until 2026-10-25 a caller had to pick a port to
  * know the address, and `--port` was read as the site's name.
+ *
+ * ⭐ `--hidden` SHOWS WHAT IS HIDDEN, MARKED. `hidden: true` on a section or a page, and `draft: true`
+ * on a record, mean left out wherever a page is shown: a published site, the app's preview, and this
+ * dev server [Diego, 2026-11-28]. Seeing one while you work on it is the tool's choice, not the
+ * content's state, so it is a flag, handed to the dev server in its environment (`HIDDEN_ENV`,
+ * `@uniweb/build`'s `site/dev-hidden.js`). ⛔ Until 2026-11-28 the dev server always showed them,
+ * unmarked.
  *
  * Resolution order for which site to launch (`utils/pick-site.js`):
  *   1. --site <name> (if passed), or a positional <site>: a package's name, a
@@ -97,7 +105,7 @@ const VALUE_FLAGS = ['--site', '--port', '--org']
  * whether to report on the running server or stop it rather than start one.
  *
  * @param {string[]} args
- * @returns {{ site: string|null, port: number|null, status: boolean, stop: boolean, published: boolean, error?: string }}
+ * @returns {{ site: string|null, port: number|null, status: boolean, stop: boolean, published: boolean, hidden: boolean, error?: string }}
  */
 export function readDevArgs(args) {
   let positional = null
@@ -112,7 +120,8 @@ export function readDevArgs(args) {
     port: null,
     status: args.includes('--status'),
     stop: args.includes('--stop'),
-    published: args.includes('--published')
+    published: args.includes('--published'),
+    hidden: args.includes('--hidden')
   }
   const port = readFlagValue(args, '--port')
   if (port !== undefined) {
@@ -127,6 +136,9 @@ export function readDevArgs(args) {
   }
   if (wanted.published && (wanted.status || wanted.stop)) {
     return { ...wanted, error: '`--published` starts a dev server, and `--status` and `--stop` ask about the running one; pass one.' }
+  }
+  if (wanted.hidden && (wanted.status || wanted.stop)) {
+    return { ...wanted, error: '`--hidden` starts a dev server, and `--status` and `--stop` ask about the running one; pass one.' }
   }
   return wanted
 }
@@ -230,9 +242,10 @@ export async function dev(args = []) {
       process.exit(1)
     }
     console.error(`${GREEN}✓${RESET} ${site.name} is already being served at ${CYAN}${running.url}${RESET} (pid ${running.pid}).`)
+    const asking = [wanted.published && '--published', wanted.hidden && '--hidden'].filter(Boolean).join(' ')
     console.error(
-      wanted.published
-        ? '  To serve it with --published instead, stop it first: uniweb dev --stop'
+      asking
+        ? `  To serve it with ${asking} instead, stop it first: uniweb dev --stop`
         : '  Stop it with: uniweb dev --stop'
     )
     return
@@ -269,6 +282,11 @@ export async function dev(args = []) {
     console.error(
       `${DIM}→ Previewing with ${asked.preview.foundation.ref}, served by ${asked.preview.backend}${RESET}`
     )
+  }
+  // `--hidden`: this dev server shows what is hidden, marked, rather than leave it out.
+  if (wanted.hidden) {
+    const { HIDDEN_ENV } = await import('@uniweb/build/site')
+    env = { ...env, [HIDDEN_ENV]: '1' }
   }
   // ⭐ `--published`: the services of the site as published, read from the page its host serves,
   // for this dev server alone (`backend/site-published.js`).
