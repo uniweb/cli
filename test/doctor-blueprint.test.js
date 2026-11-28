@@ -1,7 +1,8 @@
 /**
  * `uniweb doctor` — `blueprint.yml`, how a backend started from the site begins.
  *
- * What a build and a push would refuse is an error. A line a backend started from the site would
+ * What a build and a push would refuse is an error, an integration whose mapping doesn't fit its
+ * channel included. A line a backend started from the site would
  * leave out — a type none of the site's foundations declares — is a warning, as a push says it, and
  * never an error: the backend accepts that line and leaves it out when it starts. A blueprint whose
  * types could not be checked here gets a note, so a clean report does not read as checked.
@@ -17,7 +18,7 @@ import { checkBlueprint } from '../src/commands/doctor.js'
 const SITE_YML = { name: 'T', foundation: 'fnd', services: { backend: true } }
 
 /** A site on a local foundation named `@acme/fnd` whose own data schema is `vehicle`. */
-function project(t, blueprint, { foundationName = '@acme/fnd' } = {}) {
+function project(t, blueprint, { foundationName = '@acme/fnd', mappings = {} } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'uniweb-doctor-blueprint-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const write = (rel, body) => {
@@ -30,6 +31,7 @@ function project(t, blueprint, { foundationName = '@acme/fnd' } = {}) {
   write('fdn/package.json', { name: 'fnd', type: 'module', main: './_entry.generated.js' })
   write('fdn/main.js', `export default { name: '${foundationName}' }\n`)
   write('fdn/schemas/vehicle.yml', 'name: vehicle\nfields:\n  title: { type: string }\n')
+  for (const [name, body] of Object.entries(mappings)) write(`fdn/mappings/${name}.yml`, body)
   return join(dir, 'site')
 }
 
@@ -81,4 +83,21 @@ test('a cataloged foundation leaves the types unchecked, and doctor says so', as
   assert.equal(issue.id, 'blueprint-types-unchecked')
   assert.equal(issue.type, 'info')
   assert.match(issue.message, /its types were not checked against the site's foundations — its foundation, `@acme\/fnd@1\.0\.0`, is not in this project/)
+})
+
+// A mapping file the foundation registers, going `direction` with `shape`.
+const MAPPING = (direction, shape) =>
+  `model: '@/vehicle'\ndirection: ${direction}\nshape: ${shape}\nformat: { type: csv }\nkey: id\nfields:\n  - { title: identity.title }\n`
+const HOOK_LINE = "integrations:\n  arrivals: { label: Arrivals, mapping: '@/arrivals', channel: hook, trigger: on_event }\n"
+
+test('⛔ an integration whose mapping does not fit its channel is an error, as the build and the push refuse it', async (t) => {
+  const [issue, ...rest] = await issuesFor(project(t, HOOK_LINE, { mappings: { arrivals: MAPPING('out', 'list') } }))
+  assert.equal(rest.length, 0)
+  assert.equal(issue.id, 'blueprint-mapping-misfit')
+  assert.equal(issue.type, 'error')
+  assert.match(issue.message, /^blueprint\.yml: `integrations\.arrivals\.mapping`: a `hook` integration takes an inbound `list` mapping, and `@\/arrivals` goes `direction: out`/)
+})
+
+test('CONTROL — the same hook line over an inbound list mapping is fine', async (t) => {
+  assert.deepEqual(await issuesFor(project(t, HOOK_LINE, { mappings: { arrivals: MAPPING('in', 'list') } })), [])
 })

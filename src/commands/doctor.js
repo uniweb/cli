@@ -32,7 +32,7 @@ import {
   findPublicFavicon
 } from '@uniweb/build/site'
 import { listAdapters } from '@uniweb/build/hosts'
-import { RUNTIME_KEYS, writeSiteConfig, readBlueprint, refuseUnreadableBlueprint, blueprintWarnings, siteDeclaredTypes, siteSelfScope, BLUEPRINT_FILE } from '@uniweb/build/uwx'
+import { RUNTIME_KEYS, writeSiteConfig, readBlueprint, refuseUnreadableBlueprint, blueprintWarnings, mappingMisfits, siteDeclaredTypes, siteSelfScope, BLUEPRINT_FILE } from '@uniweb/build/uwx'
 import { getCliVersion } from '../versions.js'
 import { readAgentsVersion } from '../utils/agents-stamp.js'
 import { writeJsonPreservingStyle } from '../utils/json-file.js'
@@ -1317,6 +1317,13 @@ export async function checkBlueprint({ sitePath, siteName, siteYml, issues }) {
   if (!blueprint) return
   const scope = await siteSelfScope(sitePath)
   const declared = await siteDeclaredTypes(sitePath, siteYml, { scope })
+  // A line whose mapping doesn't fit its channel is one a build and a push refuse: an error here.
+  for (const line of mappingMisfits(blueprint, { scope, fits: declared.fits })) {
+    const id = 'blueprint-mapping-misfit'
+    const message = `${BLUEPRINT_FILE}: ${line}`
+    issues.push({ id, type: 'error', site: siteName, message })
+    error(`[${id}] ${message}`)
+  }
   for (const line of blueprintWarnings(blueprint, { scope, declared })) {
     const id = 'blueprint-leaves-out'
     issues.push({ id, type: 'warn', site: siteName, message: line })
