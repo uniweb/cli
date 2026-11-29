@@ -131,3 +131,4 @@ When `status` names a newer release, take it: update, restart any running dev se
 | `visuals:` in `meta.js`; `data` as a `content:` element | a `media:` element in `content:`; declare the tag in `data:` |
 | `versions:` in a `folder.yml` or `page.yml` | a directory named `v1` (`uniweb add version`) |
 | `runtimePolicy: auto-patch / auto-minor` | omit; the framework doesn't read it |
+| `sections:` in `defineFoundationConfig()`, naming folders of section types beside `src/sections/` | the folder inside `src/sections/`, each type in it with a `meta.js` |
