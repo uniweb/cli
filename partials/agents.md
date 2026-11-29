@@ -133,7 +133,7 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 | `@import url(fonts.googleapis…)` in CSS | `theme.yml fonts.import` / `faces`. | — |
 | `@tailwind base;` | Tailwind v4: `@import "tailwindcss"` plus kit's token imports (theme guide). | silent — most utilities missing |
 | Trust the foundation's own build to prove a class works | A site build and `uniweb dev` read what `styles.css` names: the whole foundation with `@import "tailwindcss" source("./")`, as the scaffold writes, else only the directories `@source` lists. | each names a directory a list missed, as does `doctor` |
-| `prose` from `@tailwindcss/typography`, `prose-invert` | `@import "@uniweb/kit/prose-tokens.css"`; no invert — colors are already the theme's. | build warns; unstyled lists |
+| `prose` from `@tailwindcss/typography`, `prose-invert` | `@import "@uniweb/kit/prose-tokens.css"`; no invert: colors are the theme's. | silent with the plugin; else unstyled lists |
 | `html { scroll-behavior: smooth }` | Never on `html`/`body`; the runtime owns scrolling. | route transitions misbehave |
 | `filter: blur(80px)` for a glow | Radial gradient + `mask-image`. | Safari jank |
 
