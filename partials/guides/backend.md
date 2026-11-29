@@ -1,18 +1,18 @@
 # Backend: when the site is also a web app
 
-On-demand guide (`uniweb guide backend`); AGENTS.md is assumed read. For a site that is also a web app. Its own Application Engine, the `backend` service, gives it accounts, per-visitor data, the records its members create and edit, roles and a store, and components reach it through `@uniweb/api`, the SDK. Ask `isBackendEnabled()` before drawing anything that needs it, so the same foundation also serves a site without an engine. A web app starts from `starter`, as any site does.
+On-demand guide (`uniweb guide backend`); AGENTS.md is assumed read. For a site that is also a web app. Its own Application Engine, the `backend` service, gives it accounts, per-visitor data, the records its members create and edit, roles and a store, and components reach it through `@uniweb/sdk`, the SDK. Ask `isBackendEnabled()` before drawing anything that needs it, so the same foundation also serves a site without an engine. A web app starts from `starter`, as any site does.
 
 ```bash
-npm install @uniweb/api      # in the FOUNDATION, beside @uniweb/kit — and in the site, if it has a $devBackend mock
+npm install @uniweb/sdk      # in the FOUNDATION, beside @uniweb/kit
 ```
 
-**Two places hold a site's data, and they share nothing.** *The engine*, which this guide means by the backend, is the site's own: its members, the entries they and the site's staff create, its store. *Where the site is published*, the backend you are logged in to, keeps the site's content: its pages and its `records/` files. A `records/` file never reaches the engine, whatever its type and whatever `uniweb publish` reports: `@uniweb/api` never lists it, no member can edit it, and the store can't sell it. Anything the engine works with is an entry created through `@uniweb/api` (Writing, below) or by the owner.
+**Two places hold a site's data, and they share nothing.** *The engine*, which this guide means by the backend, is the site's own: its members, the entries they and the site's staff create, its store. *Where the site is published*, the backend you are logged in to, keeps the site's content: its pages and its `records/` files. A `records/` file never reaches the engine, whatever its type and whatever `uniweb publish` reports: `@uniweb/sdk` never lists it, no member can edit it, and the store can't sell it. Anything the engine works with is an entry created through `@uniweb/sdk` (Writing, below) or by the owner.
 
 ## Ask before you draw
 
 ```jsx
 import { isBackendEnabled } from '@uniweb/kit'
-import { useSession, SignedIn, SignedOut } from '@uniweb/api'
+import { useSession, SignedIn, SignedOut } from '@uniweb/sdk'
 if (!isBackendEnabled()) return <StaticVersion />   // synchronous
 ```
 
@@ -21,17 +21,17 @@ When the site has no backend, draw nothing — not a disabled control, not "sign
 ## Reading
 
 ```jsx
-const { status, records } = useRecords({ schema: '@/track' })   // summaries: record.brief, no items
-const { entity } = useEntity({ schema: '@/track', uuid: record.uuid })
+const { status, entities } = useEntities({ schema: '@/track' })   // summaries: row.brief, no items
+const { entity } = useEntity({ schema: '@/track', uuid: row.uuid })
 const sessions = entity?.hydrated?.items.filter((item) => item.section === 'sessions')
 ```
 
 - Name your foundation's own types `@/track`, as `meta.js` and `queries.yml` do; a built foundation sends them in its registered scope (`@acme/track`), `uniweb dev` as written. Any other type in full (`@std/person`). Outside a Uniweb build `@/track` is refused (`kind: 'invalid'`).
-- **What a member wrote is text.** `{record.brief.name}` or `<PlainText>`, never `<P text>`, `<H1>`–`<H6>`, `SafeHtml` — a member who typed `<img onerror=…>` would run it as whoever views the page. A rich-text field renders through kit's `Render`.
-- **A listed record is a summary, not the entity.** `record.brief.name`, not `record.name`; no items — read one entity for them. Each item carries `section` (the word a write takes) and `id` (what update/move/remove take). `scope: 'mine'` lists only the viewer's own; without it, also what was shared with them and what a role reaches.
-- **A person's name is on their account, never a type of yours.** Show `viewer.display_name` (then `handle`) for the person signed in, and `brief.display_name` for each person a roster lists (holders, teams, share lists). Ask for it at sign-up (`signUp({ …, display_name })`), or set it later with `useSession().setName(name)`, which works however they signed up and is what a "my account" screen calls. A profile type made to hold a name duplicates it.
-- **`absent` ≠ empty `ready`.** `absent` = no live source (no backend, or nobody signed in) → render authored content. `ready` with `records: []` = the service answered, nothing there → your empty state. Confusing them tells a visitor their content is gone when it was never requested.
-- **Read again, an answer stays.** After a write, an elevation or `refresh()`, `useEntity`, `useRecords` and `useMayCreate` keep the answer they had, with `refreshing: true`, until the new one lands; they never go back to `loading`. A form that loads the latest version after a conflict waits for `refreshing` to turn false, or it reopens the copy it had. An entity the page deleted reads as `absent`, with no request.
+- **What a member wrote is text.** `{row.brief.name}` or `<PlainText>`, never `<P text>`, `<H1>`–`<H6>`, `SafeHtml` — a member who typed `<img onerror=…>` would run it as whoever views the page. A rich-text field renders through kit's `Render`.
+- **A listed row is a summary, not the entity.** `row.brief.name`, not `row.name`; no items — read one entity for them. Each item carries `section` (the word a write takes) and `id` (what update/move/remove take). `scope: 'mine'` lists only the viewer's own; without it, also what was shared with them and what a role reaches.
+- **A person's name is on their account, never a type of yours.** Show `viewer.account.display_name` (then `handle`) for the person signed in, and `brief.display_name` for each person a roster lists (holders, teams, share lists). Set it with `useSession().setName(name)`, which works however they signed up: a step after sign-up, or a "my account" screen. A profile type made to hold a name duplicates it.
+- **`absent` ≠ empty `ready`.** `absent` = nothing this viewer may read (no backend, nobody signed in, or an entry not theirs to see) → render authored content. `ready` with `entities: []` = the service answered, nothing there → your empty state. Confusing them tells a visitor their content is gone when it was never requested.
+- **Read again, an answer stays.** After a write, an elevation or `refresh()`, `useEntity`, `useEntities` and `useMayCreate` keep the answer they had, with `refreshing: true`, until the new one lands; they never go back to `loading`. A form that loads the latest version after a conflict waits for `refreshing` to turn false, or it reopens the copy it had. An entity the page deleted reads as `absent`, with no request.
 
 ## Writing
 
@@ -45,17 +45,17 @@ await writer.remove(itemId)
 
 - `section` is required on `create`: an entity has several, and a rule declared on one (insert-only) doesn't reach an item that landed in another. A schema written with flat `fields:` has one section, named `brief`: `create(data, { section: 'brief' })`.
 - Ordering is the server's; never compute an order number.
-- `writer.conflict` is reported, not retried — a retry would overwrite a change nobody looked at. Tell the person.
+- A conflict (`error.kind === 'conflict'`: someone changed the item since it was shown) is reported, not retried — a retry would overwrite a change nobody looked at. Tell the person.
 
 ## Rich text a member writes
 
 ```jsx
-import { useRichTextEditor, RichTextContent } from '@uniweb/api/rich-text'   // TipTap 3.x, an optional peer: install it, load the editor lazily
+import { useRichTextEditor, RichTextContent } from '@uniweb/sdk/rich-text'   // TipTap 3.x, an optional peer: install it, load the editor lazily
 const editor = useRichTextEditor({ value, onChange })                         // onChange(doc): each change as a backend stores it
 <RichTextContent editor={editor} />                                           // your toolbar: editor.chain().focus().toggleBold().run()
 ```
 
-Its document model is the stored vocabulary: it edits what TipTap's kit does, underline included, plus superscript and subscript (`toggleSuperscript()`, `toggleSubscript()`), with a divider for the rule, and keeps everything else a stored text holds. `richTextLength(doc)` counts a text as a field's `max_length` does (the characters a reader sees; a new line or paragraph is one), for a counter. Don't configure TipTap yourself for a rich-text field: what it makes beyond the vocabulary is left out when saved, which the mock prints.
+Its document model is the stored vocabulary: it edits what TipTap's kit does, underline included, plus superscript and subscript (`toggleSuperscript()`, `toggleSubscript()`), with a divider for the rule, and keeps everything else a stored text holds. `richTextLength(doc)` counts a text as a field's `max_length` does (the characters a reader sees; a new line or paragraph is one), for a counter. Don't configure TipTap yourself for a rich-text field: what it makes beyond the vocabulary is left out when saved.
 
 ## Translated fields
 
@@ -70,7 +70,7 @@ await writer.update(item.id, { ...item.data, bio: 'Bonjour' }, { language: 'fr' 
 
 ## Permissions are the server's; your UI is a courtesy
 
-Gate controls on what the viewer may do — `mayDo(entry, 'edit' | 'delete' | 'share')` on a record or a list row, `useMayCreate({ schemas })` for a type, each `'now'`, `'once-elevated'` (confirm it is them first, then act), `'no'` or `null` (not told: offer it) — but never rely on that for safety: a foundation runs with the viewer's authority, so hiding a button hides a button. Not on `viewer.roles` alone: a session holds its roles as a reader's until elevated, so a gate on `system_admin` shows the operator nothing until then. Draw a role-acting control from `useElevation().rolesInFull` and let the record answer.
+Gate controls on what the viewer may do — `mayDo(entry, 'edit' | 'delete' | 'share')` on an entry or a list row, `useMayCreate({ schemas })` for a type, each `'now'`, `'once-elevated'` (confirm it is them first, then act), `'no'` or `null` (not told: offer it) — but never rely on that for safety: a foundation runs with the viewer's authority, so hiding a button hides a button. Not on the viewer's roles: a session holds its roles as a reader's until elevated, so a gate on `system_admin` shows the operator nothing until then. Draw a role-acting control from `mayDo` and let the entry answer.
 
 What protects content is the **entry**: a member writes their own entries and not another's, enforced by the store. **Every type starts closed**: the operator adds its entries, and anyone else only where the site's `blueprint.yml` opens it (below). A schema protects how an item changes and who reads an entry:
 
@@ -135,10 +135,10 @@ From a terminal, once the site is published and its engine is running, `uniweb s
 ## Selling
 
 ```jsx
-import { useStore, offeringState, useCoupon, couponReason, useEntitlements, useHolders } from '@uniweb/api'
-const { status, store, offerings, checkout, checking } = useStore({ entity: course.uuid })   // 'none': the site sells nothing
-offeringState(offering, store)   // 'owned' · 'not-eligible' (sold to some teams, not this person's) · 'take' (a free one-off) · 'not-ready' (payments not connected) · 'buy'
-await checkout(offering)         // sends the buyer to pay; a free one-off is held at once: { url: null, held: true }
+import { useStore, useCoupon, couponReason, useEntitlements, useHolders, STORE_REASON, COUPON_REASON } from '@uniweb/sdk'
+const { status, offerings, stateOf, buy, working } = useStore({ entity: course.uuid })   // 'none': the site sells nothing
+stateOf(offering)   // 'owned' · 'not-eligible' (sold to some teams, not this person's) · 'take' (a free one-off) · 'not-ready' (payments not connected) · 'buy'
+await buy(offering) // sends the buyer to pay; a free one-off is held at once
 ```
 
 - **What the store sells is an entry of the engine**: a course or a membership your admin area creates with `useEntityWriter` or `useEntityForm`, or one the owner adds. Never a `records/` file: that is the site's content, which the engine never holds, so the owner finds nothing to put on sale.
@@ -146,12 +146,12 @@ await checkout(offering)         // sends the buyer to pay; a free one-off is he
 - After paying, the buyer lands on `successUrl` (this page by default). The purchase is written when the payment's notice arrives, so the page there calls `refresh()` until the offering reads `owned`.
 - A purchase lets the buyer read the record, and through it what its `sold_with` references point to: `useEntity({ schema: '@/lesson', uuid, via: course.uuid })`.
 - **Only buyers act on what's inside a sold thing** when the engine checks it, not your UI. An entry can point only at records its creator can read or reach through a purchase, so: (1) don't open the sold type to `members` in `blueprint.yml` (signed-in people see its card in the store, and visitors through a public query); (2) the sold type lists its parts with `sold_with: true`; (3) what a buyer creates points at a part through a **`required`** reference (a submission's `quiz: { ref: '@/quiz', required: true }`). Then a non-buyer's create is `403`. A reference that isn't required, or that names the sold type itself, lets anyone create one. The store shows the sold thing's card and the cards its card lists, so keep private data out of briefs.
-- A member cancels a subscription on the site, never by writing to the owner: `const { entitlements, cancelSubscription, resumeSubscription } = useEntitlements()`. A row held by subscription carries `subscriptions` (`{ id, status, current_period_end, cancel_at_period_end }`), and `ends_at` once every way it is held is ending, the date to show ("ends on …"). `cancelSubscription(id)` ends it when the period paid for ends, and access stays until then; `resumeSubscription(id)` takes that back while the period runs.
-- `useEntitlements()` — what the viewer holds, for "My courses". `useHolders({ schema, uuid })` — who holds a record, for a roster: its owner's or an `admin`'s to read, `forbidden` for anyone else, so draw nothing.
-- Why a checkout was refused: `error.extensions.reason` — `payments_not_ready`, `coupon_not_applicable` (with `cause`), `not_for_sale`, `not_eligible`.
-- **An offering the owner sells only to some teams** reads `can_buy: false` for anyone in none of them, and `offeringState` answers `'not-eligible'`: draw no Buy button, and show `offering.who_may_buy` when the owner wrote one ("Members only"). It never says which team. The same words reach visitors on the public catalog's offering.
-- A coupon code: `const { check, coupon, applied, checking, clear } = useCoupon()`. `check(code)` previews it with the checkout's rules: `coupon.discount` (`{ type: 'percent'|'amount', value, currency?, duration }`), or `valid: false` with `coupon.reason`, one of `COUPON_CAUSE` from `@uniweb/api/wire`. `couponReason(coupon, offering)` adds `wrong_currency` (an amount off in another currency); a free offering ignores a code. Word each reason in your foundation, with a fallback for a new one. Then `checkout(offering, { coupon: applied })`. It checks again, and a refusal's `cause` is the same set.
-- Paying in the page: `const { payment } = await checkout(offering, { coupon, inPage: true })`, then `<Overlay open onClose={payment.cancel}><div ref={payment.mount} /></Overlay>` and `await payment.done` (`'paid'`/`'cancelled'`; after `'paid'`, `refresh()` until `owned`). The provider's form shows the total and discount itself. Where the backend can't, `checkout` navigates to the payment page as usual.
+- A member cancels a subscription on the site, never by writing to the owner: `const { entitlements, cancel, resume } = useEntitlements()`. A row held by subscription carries `subscriptions` (`{ id, status, current_period_end, cancel_at_period_end }`), and `ends_at` once every way it is held is ending, the date to show ("ends on …"). `cancel(id)` ends it when the period paid for ends, and access stays until then; `resume(id)` takes that back while the period runs.
+- `useEntitlements()` — what the viewer holds, for "My courses". `useHolders({ schema, uuid })` — who holds an entry, for a roster: its owner's or an `admin`'s to read, `forbidden` for anyone else, so draw nothing.
+- Why a checkout was refused: `error.reason`. `STORE_REASON` names `no_store`, `not_eligible`, `coupon_not_applicable` (its cause in `error.extensions.cause`) and `already_owned` (the buyer holds it); the engine may name others, so word a fallback.
+- **An offering the owner sells only to some teams** reads `can_buy: false` for anyone in none of them, and `stateOf` answers `'not-eligible'`: draw no Buy button, and show `offering.who_may_buy` when the owner wrote one ("Members only"). It never says which team. The same words reach visitors on the public catalog's offering.
+- A coupon code: `const { check, coupon, applied, status, clear } = useCoupon()`. `check(code)` previews it with the checkout's rules: `coupon.discount` (`{ type: 'percent'|'amount', value, currency?, duration }`), or `valid: false` with `coupon.reason`, one of `COUPON_REASON`. `couponReason(coupon, offering)` adds `wrong_currency` (an amount off in another currency); a free offering ignores a code. Word each reason in your foundation, with a fallback for a new one. Then `buy(offering, { coupon: applied })`. It checks again, and a refusal's `cause` is the same set.
+- The SDK doesn't pay in the page yet: `buy` sends the buyer to the payment page.
 
 **Prices for visitors who aren't signed in** come as records, so the first page a visit lands on already shows them, to people and to search engines. A section type declares the store's catalog, a site query reads it, the section (or its page) asks for that query, and the site's `blueprint.yml` opens it to visitors. All four are needed. Without `query: store` nothing fetches it, and the section gets no data, with no warning. The engine leaves the `publicQueries` line out (`not_a_site_type`) while no section's `data:` reads `@uniweb/catalog`.
 
@@ -188,26 +188,26 @@ Each row is as the backend sends it (`kind`, `payload`, `read_at`, …). For `ki
 ## Signing in and up
 
 ```jsx
-const { options } = useSignInOptions()   // providers, signup, email_sign_in; password: { min_length } and email_code: { length, lifetime_minutes }, each present only while offered
-const { signIn, completeChallenge, resendVerification } = useSignIn()   // username, @handle or address
-const code = useEmailSignIn()            // where options.email_code: request({ email }) → confirm(code); one door for new and returning members
+const { options } = useSignInOptions()   // signup, email_sign_in; password: { min_length } and email_code: { length, lifetime_minutes }, each present only while offered
+const { signIn, challenge, completeChallenge, resendVerification } = useSignIn()   // username, @handle or address
+const code = useEmailSignIn()            // where options.email_code: requestCode({ email }) → confirmCode(code); one door for new and returning members
 ```
 
-Draw each way only where `options` states it. After a provider, `useSignIn().returned` says what came back (`signed-in`, `link`, `error` with its `reason`); after signing in, go to `signInReturnPath()` — the `?next=` path, never another site — or your default. `useFeedback().send({ message, kind, rating })` sends a member's feedback to the site's administrators. The backend answers an emailed code's request alike for every address, and the confirming code makes the account of an address that has none. Every refusal names `error.extensions.reason` with the values a message needs (`password_too_short` and `min_length`, `email_code_wrong` and `tries_left`, `email_code_throttled` and `retry_after_seconds`, …): `ACCOUNT_REASON` in `@uniweb/api/wire` lists them. The words are the foundation's, from content.
+Draw each way only where `options` states it; the SDK doesn't sign in through a provider yet. For an account with a second factor, `signIn` and `confirmCode` answer `challenge: { kind: 'totp' }` and no session: ask for the authenticator's code and finish with `completeChallenge(code)`; a wrong code ends the attempt. `useFeedback().send({ message, kind, rating })` sends a member's feedback to the site's administrators. The backend answers an emailed code's request alike for every address, and the confirming code makes the account of an address that has none. Every refusal names `error.reason`, with the values a message needs in `error.extensions` (`password_too_short` and `min_length`, `email_code_wrong` and `tries_left`, …); `ACCOUNT_REASON` lists them, and too many codes is `kind: 'rate-limited'`. The words are the foundation's, from content.
 
 ## Acting as an administrator
 
 An administrator's session reads what their role reaches and changes nothing through the role until they confirm it is them; their own records they edit as always.
 
 ```jsx
-const { available, elevated, until, elevate, lower, error } = useElevation()
+const { available, elevated, until, ways, elevate, requestCode, elevateWithCode, lower, error } = useElevation()
 // available: the account holds a role that does more than read — offer it only then
-// elevate({ password, code }) — code when the account has a second factor; refusal: error.kind === 'auth'
-// elevated turns false at `until`; lower() ends early; elevateWithProvider(provider) for a passwordless account
-// ways: { password, emailCode } — an account made by an emailed code: requestCode(), then elevateWithCode({ code })
+// ways.password: elevate({ password }); refusal: error.kind === 'auth'
+// ways.emailCode (an account made by an emailed code): requestCode(), then elevateWithCode({ code })
+// elevated turns false at `until`; lower() ends early
 ```
 
-While elevated, `viewer.roles` names the role and every record read before is read again. Nothing says whether the account has a second factor — offer the code field. It does not open the backend's administration — the Admin link does:
+After each change, every entry and list read before is read again. It does not open the backend's administration — the Admin link does:
 
 ```jsx
 const { adminHref } = useSession()
@@ -216,36 +216,29 @@ const { adminHref } = useSession()
 
 `adminHref` is set only for an account the backend's administration admits; `null` otherwise.
 
-## Mailed links, invitations, access, units
+## Mailed links, access, units
 
-**Mailed links** (sign-up confirmation `?verify=`, password reset `?reset=`, invitation `?offer=`, an emailed code's sign-in `?signin=`) arrive at the site's root; the landing page finishes the step:
+**Mailed links** (sign-up confirmation `?verify=`, password reset `?reset=`, an emailed code's sign-in `?signin=`) arrive at the site's root; the landing page finishes the step:
 
 ```jsx
-const { step, status, result, error, confirm } = useMailedLink()
-// step: null | 'verify' | 'reset' | 'offer' | 'signin'   status: 'idle' | 'working' | 'done' | 'error'
+const { step, status, error, confirm } = useMailedLink()
+// step: null | 'verify' | 'reset' | 'signin'   status: 'idle' | 'working' | 'done' | 'error'
 ```
 
-`verify` finishes by itself, and confirms the address without signing the person in (`/auth/me` stays signed out), so its next step is a sign-in. `reset` waits for `confirm({ new_password })` (`error.extensions.reason === 'password_too_short'`; the link works again). `offer` waits for a sign-in then claims; `result` is counts `{ invitations, grants }`; `error.kind === 'absent'` means unknown, revoked or used, alike — one sentence, no cause. `signin` waits for a click: `confirm()` signs in — never on load, which a mail scanner's prefetch would spend. Render it where the root renders (a header or layout). Never copy the token anywhere.
+`verify` and `signin` finish by themselves on the page they land on: `verify` confirms the address without signing the person in, so its next step is a sign-in, and `signin` signs them in. `reset` waits for `confirm(password)` (`error.reason === 'password_too_short'`; the link works again). The token leaves the page's address once its step is done. Render it where the root renders (a header or layout). Never copy the token anywhere.
 
-**Invitations** wait for the member's answer, mailed link or not:
+The SDK doesn't answer invitations yet.
 
-```jsx
-const { status, invitations, accept, decline, answering } = useInvitations()
-// invitations: [{ id, unit_uuid, unit_handle, unit_name, invited_by_account_id, created_at }]
-```
-
-Draw it wherever a signed-in member lands. One that no longer waits is refused with `kind: 'rule'` and leaves the list.
-
-**Access to an entry** — whoever administers it gives `read` | `edit` | `admin` and takes it back:
+**Access to an entry** — whoever administers it grants `read` | `edit` | `admin` and revokes it:
 
 ```jsx
-const { status, grants, grant, revoke, working } = useAccess({ schema: '@/course', uuid: course.uuid })
+const { status, owner, grants, grant, revoke, leave, working } = useAccess({ schema: '@/course', uuid: course.uuid })
 // status 'ready' for whoever administers it; 'forbidden' → draw nothing
-await grant({ handle: 'sam' }, 'read')     // or an account id; many ids → { results }
+await grant({ handle: 'sam' }, 'read')     // or an account id
 await revoke(grants[0])
 ```
 
-Giving access is a person's decision through your UI — not a grant per entry from code; for "the course's staff read every submission" declare `readable_with` on the schema. Giving again replaces (`read` after `edit` lowers). An entry given to the viewer lists with `via: 'grant'`; `leaveAccess({ schema, uuid })` gives it up.
+Giving access is a person's decision through your UI — not a grant per entry from code; for "the course's staff read every submission" declare `readable_with` on the schema. Giving again replaces (`read` after `edit` lowers). An entry given to the viewer lists with `via: 'grant'`; `leave()` gives it up.
 
 **Where a create lands:** the root of the organization the backend is founded with, unless the create names a unit the viewer is placed in:
 
@@ -254,7 +247,7 @@ const { units } = useUnits()   // [{ unit, id, handle?, name?, parent?, depth, p
 await createEntity({ schema: '@/submission', unit: course.unit, items: [...] })
 ```
 
-**A unit's staff**, for its administrator on an elevated session (`absent` before): `useUnitStaff({ unit })` lists the roles and `give({ account, role })` / `take(…)` them (`content_reader`, `content_editor`, `unit_admin` — the last only to someone placed in the unit, with a second factor), and `archive()` / `restore()` the unit, whose content then reads and changes for no one (`unit_archived`). `useUnitEntryGrants({ unit, schema })` gives a type's entries there to `{ account }`, `{ team }` or `{ members: true }`.
+A unit's staff and its entry grants, and archiving a unit, aren't in the SDK yet.
 
 Nested items in one create: give an item `uuid: uuidv7()` and a later item names it as `parent` (`{ section: 'degrees/thesis', parent: degree, data }`); those uuids serve the write alone.
 
@@ -262,34 +255,14 @@ Nested items in one create: give an item `uuid: uuidv7()` and a later item names
 
 **A member's form for an entry** comes from its type: `const { form, save, errors } = useEntityForm({ schema: '@/course', uuid })` (no `uuid`: a new entry), held by kit's `useFormValues(form)` and drawn with the component that draws every `@std/form`; `save(values)`. Each control carries its field's kind and rules; `save` checks them first, and `errors` holds each problem by control path (`head.title` → `{ rule: 'max_length', max_length: 20 }`) for the foundation to word. A `File` in a `file` control is uploaded on save. List sections are written with `useEntityWriter`.
 
-**A member's uploads:** `const { upload } = useUpload({ entity })`, then `await upload(input.files)` → `[{ url, assetId, assetExt, name, type, size, prepared, note? }]`; store `url` in the entry. Each file is prepared in the browser first, by the rule for uploaded media: a picture becomes a WebP when that makes it 10% smaller or turns it upright, and whatever is kept in its own format loses its location and camera data. Tell the member a `note`: `unconverted` (a TIFF or HEIC the browser couldn't convert) or `unreduced` (a video over the rule's bitrate). Upload through `useUpload`: it is what keeps a photo's location from going up with it.
-
-## A backend on your machine
-
-```yaml
-# site.yml
-services:
-  backend: true              # ask the host for it when you publish
-$devBackend: ./mock/api.js   # what answers in `uniweb dev`; `$` keys are never published
-```
-
-```js
-// site/mock/api.js
-import { fileURLToPath } from 'node:url'
-import { createMockBackend } from '@uniweb/api/mock'
-import { readBlueprint } from '@uniweb/build/blueprint'
-const blueprint = readBlueprint(fileURLToPath(new URL('..', import.meta.url)))   // the site's blueprint.yml
-export default createMockBackend({ seed, blueprint }).fetch
-```
-
-`uniweb dev` answers the `backend` service with it at an address on its own origin (cookies behave as in production). Write no address of your own: under `services:` an address means a backend you run. The mock begins as a backend started from the site does: every type closed until the blueprint opens it, its `signup`, its teams (a seeded account names its own, `teams: ['sales']`). It **enforces** those, entry ownership and `append_only`, and lets a buyer read through what they hold to what its `sold_with` references point to. It gives the backend's refusal reasons, holds passwords to 8 characters, signs in by emailed code, keeps rich text to the stored vocabulary, and staffs and archives units; it doesn't model public queries, `readable_with` or second factors (a seeded `twoFactor: true` stands for one). Mail it would send prints in the terminal with its link on the site's root. Seed `offers: [{ email, invitations: 1 }]` to try an invitation; a seeded entity takes `grants: { member: 'read' }`; `units: [{ handle, parent?, members, floor? }]` gives a create somewhere to land. `store: { info, offerings: [{ entry: <a seeded uuid>, price }] }`, `coupons`, `entitlements: [{ username, entity }]` and `notifications: [{ to, from?, payload }]` try selling and the inbox: a priced checkout opens a payment page of the mock's own, which takes no payment, and giving someone access adds a row to their inbox. The seed names your own types `@/track`. State is in memory; restart to reset, or `getClient().request('POST', '/_mock/reset')` for a demo's "start over" (the mock's own route). `uniweb create my-event --template conference` is a worked example.
+**A member's uploads:** `const { upload } = useUpload({ entity })`, then `await upload(input.files)` → `[{ url, assetId, assetExt, name, type, size, prepared, note?, video? }]`; store `url` in the entry. Each goes up under the member's own name, its extension what goes up. Each file is prepared in the browser first, by the rule for uploaded media: a picture becomes a WebP when that makes it 10% smaller or turns it upright, and whatever is kept in its own format loses its location and camera data. Tell the member a `note`: `unconverted` (a TIFF or HEIC the browser couldn't convert) or `unreduced` (a video outside the rule: `video.outside` says which of `codec`, `size` and `bitrate`). Upload through `useUpload`: it is what keeps a photo's location from going up with it.
 
 ## The engine on your machine
 
-A solution template (its site asks for `backend` and has a `blueprint.yml`) gets its own Application Engine at `uniweb create`: Docker runs it from `~/.uniweb/engines/<name>/`, the CLI signs in to it, and `site.yml` names it, `$devBackend: { backend: …/api, records: …/{locale} }`, in place of the mock (`--no-engine` keeps the mock). `uniweb engine setup` does the same for a project that already exists. **Read `uniweb engine guide` before you build on it**: the engine's own guide, printed from the engine running here, says what its members are, how a setting changes, and what exists only once live. The person signs in to Uniweb in their browser and accepts the engine's licence there. Relay the link and wait.
+A solution template (its site asks for `backend` and has a `blueprint.yml`) gets its own Application Engine at `uniweb create`: Docker runs it from `~/.uniweb/engines/<name>/`, the CLI signs in to it, and `site.yml` names it, `$devBackend: { backend: …/api, records: …/{locale} }`. `uniweb engine setup` does the same for a project that already exists. **Read `uniweb engine guide` before you build on it**: the engine's own guide, printed from the engine running here, says what its members are, how a setting changes, and what exists only once live. The person signs in to Uniweb in their browser and accepts the engine's licence there. Relay the link and wait.
 
 `uniweb dev` then starts the engine if it's stopped and registers the foundation's types on it, again whenever `src/schemas` changes. After the first registration it sends `blueprint.yml` once. While a line names a type, mapping or compute file none of the foundations declares yet, which the engine would leave out for good, it waits and says which lines. It sends the blueprint once they do: a section type that reads `@uniweb/catalog`, for instance, registers again when its `meta.js` is saved. The page talks to the engine through the dev server, so cookies behave as in production, and queries are answered from `records/` and the engine's public entries together. The engine calls the foundation's compute functions from your working copy, so an edited function answers its next call. A setting changed after the blueprint was taken changes in the engine's Admin App (`uniweb engine status` prints where it is, and the owner's sign-in link). `uniweb engine reset --yes` wipes the engine and starts it over, so the next `uniweb dev` registers the types and sends the blueprint again. Run it when the engine refuses a type change its entries can't take (it upgrades a type in place, adding to it), and before going live: the live engine starts from `blueprint.yml` and the types, never from the local one's data. The CLI works with one backend at a time, and after setup that's the engine: going live is `uniweb login` back to Uniweb, then `uniweb publish`.
 
 ## Against the site as published
 
-The mock is for working with no backend at hand; where it and the backend differ, the backend is right. Once the site is published to the backend you are logged in to, a local one included, `uniweb dev --published` serves this copy (its foundation and pages, with live reload) against the published site's services. Members sign in to its real backend and may do what it enforces, and pages show the records its visitors see, the entries its public queries open included. The dev server reads the service addresses from the published page and forwards each request, so the page talks to one origin and sign-in cookies behave as on the published site; `$devBackend` is not mounted. Under `--published` the copy sends its own types in full (`@acme/track`), as a build does, so the backend answers for the types it holds: one you add reaches it when you publish again. Record files reach the page through `uniweb push`, which a published site serves at once. It is the published site's real data, members' entries included, and the output says so.
+Once the site is published to the backend you are logged in to, a local one included, `uniweb dev --published` serves this copy (its foundation and pages, with live reload) against the published site's services. Members sign in to its real backend and may do what it enforces, and pages show the records its visitors see, the entries its public queries open included. The dev server reads the service addresses from the published page and forwards each request, so the page talks to one origin and sign-in cookies behave as on the published site; `$devBackend` is not mounted. Under `--published` the copy sends its own types in full (`@acme/track`), as a build does, so the backend answers for the types it holds: one you add reaches it when you publish again. Record files reach the page through `uniweb push`, which a published site serves at once. It is the published site's real data, members' entries included, and the output says so.

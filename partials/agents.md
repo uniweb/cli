@@ -52,7 +52,7 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 |---|---|---|
 | Write `package.json`, `vite.config.js`, `index.html`, an entry file | `npx uniweb@latest create <name> --template <t>`; `uniweb add site / foundation / section / project / extension`. The CLI owns those files. | build fails far from the cause |
 | Add a build step for the site: a Vite plugin, an npm script, code in `entry.js` | Nothing in the site's build runs on Uniweb hosting: `publish` sends the content, and the host renders it with the runtime and the registered foundation. Put code in the foundation and everything else in content. | silent — right under `uniweb dev` and `export`, missing once published |
-| `npm install` a foundation or theme; `npm install @uniweb/runtime` | A foundation is a workspace `file:` dependency or a catalog ref in `site.yml`, never an npm package. In a foundation the runtime arrives through `@uniweb/build`. Everything else — a carousel, a chart library, a date utility, `@uniweb/api` — you install in the foundation as in any project. | npm 404 / silent version skew |
+| `npm install` a foundation or theme; `npm install @uniweb/runtime` | A foundation is a workspace `file:` dependency or a catalog ref in `site.yml`, never an npm package. In a foundation the runtime arrives through `@uniweb/build`. Everything else — a carousel, a chart library, a date utility, `@uniweb/sdk` — you install in the foundation as in any project. | npm 404 / silent version skew |
 | `npm update` / `pnpm update` the `@uniweb/*` packages; `npx uniweb update` | `npx uniweb@latest update --yes` (`--yes` because there is no terminal to answer the prompt). The packages are a matched set and AGENTS.md updates with them. Without `@latest` it runs the CLI the project already pins and reports "aligned". | `status` and `doctor` name the drift |
 | Assume `localhost:5173`; run `npm run dev` inside the site | `uniweb dev` serves the site you are in (from the workspace root, the first, with a notice); read `Serving <site> at <url>`. `uniweb dev --status` / `--stop` know only that server. | wrong server, silent |
 | Read `foundation:` in `site.yml` as a path | A **package name**. Follow the `file:` dep in the site's `package.json`. `@org/name@1.2.3` means the source is not in this repo. | the build: `did not resolve` |
@@ -332,7 +332,7 @@ Every guide ships with the CLI this project pins, so it describes the version in
 | start a project, grow the workspace, learn from a template | `uniweb guide start` |
 | work with records, queries, `[slug]` pages, external APIs, schemas, Loom | `uniweb guide data` |
 | add search, forms, tracking, Google Analytics or Tag Manager, an assistant | `uniweb guide services` |
-| the site has accounts or member data (`services.backend`, `blueprint.yml`, `@uniweb/api`) | `uniweb guide backend` |
+| the site has accounts or member data (`services.backend`, `blueprint.yml`, `@uniweb/sdk`) | `uniweb guide backend` |
 | add a language | `uniweb guide i18n` |
 | publish, deploy, push/pull, register, CI, workspaces, updates | `uniweb guide ship` |
 | get the site found, post or advertise for it | `uniweb guide promote` |

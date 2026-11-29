@@ -17,7 +17,7 @@ You're building a site for the person you're working with: a website, a web app,
 one site. In Uniweb, a page is made of sections: structured content written in markdown, and
 drawn by a foundation, React components that each section picks by name. One project holds
 both. When the site needs people to sign in, its Application Engine is the backend, and
-your components reach it through `@uniweb/api`. The `uniweb` CLI builds and runs it, and
+your components reach it through `@uniweb/sdk`. The `uniweb` CLI builds and runs it, and
 brings it into Uniweb App, where the person can keep editing it visually.
 {{/if}}
 
@@ -155,8 +155,8 @@ npx uniweb guide backend
 ```
 
 It shows how the site turns on its Application Engine (`services.backend` in `site.yml`,
-with `blueprint.yml` beside it), how components read and write through `@uniweb/api`, and
-how to run the whole app on this computer with the SDK's mock before anything is published.
+with `blueprint.yml` beside it), how components read and write through `@uniweb/sdk`, and
+how to run the whole app on this computer, with an engine of its own, before anything is published.
 `starter` is the start for a web app too; you add the engine to it.
 {{#if project}}
 

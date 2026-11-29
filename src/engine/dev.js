@@ -236,7 +236,7 @@ function foundationIdentity(foundationDir) {
  * with the server's origin (`http://localhost:<port>`), as a live site backend is told its site's
  * address. From then on the mail it sends (a sign-up's confirmation, a sign-in link, a reset, an
  * offer) links to `<origin>/?<step>=<token>`, which the site's own page finishes
- * (`@uniweb/api`'s `useMailedLink`), instead of to the engine.
+ * (`@uniweb/sdk`'s `useMailedLink`), instead of to the engine.
  *
  * Sent at every start, since the dev server's port can change from one run to the next; the same
  * origin again changes nothing. It authenticates with the engine's own owner token (`cli-token`,

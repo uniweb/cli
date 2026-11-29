@@ -32,7 +32,7 @@
   {
     "name": "backend",
     "title": "Backend",
-    "description": "the site has accounts or member data (services.backend, @uniweb/api)"
+    "description": "the site has accounts or member data (services.backend, @uniweb/sdk)"
   },
   {
     "name": "i18n",
