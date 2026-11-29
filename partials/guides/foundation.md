@@ -250,6 +250,8 @@ export const vars = {
 
 Each entry ships its default as a CSS custom property everywhere, in dev and production, bundled or runtime-loaded. A `styles.css` `@theme` block is different: it registers a token so **Tailwind generates utilities** (`@theme { --breakpoint-xs: 30rem }` → `xs:`). A var named after a Tailwind namespace (`radius-*`, `shadow-*`, `spacing`, `font-*`) redefines that scale wherever the utility appears — deliberate when you mean it.
 
+**Standard look variables, if you want them.** `shape`, `depth`, `space`, `type-headings` and `type-lines` are names other foundations may share, so an author or an agent who knows them finds the same settings in yours; `@uniweb/schemas/looks` lists their steps and labels. To follow one, declare it as a number your own sizes are multiplied by, with 1 your own design (`shape: { type: 'select', options: ['0', '0.5', '1', '2'], default: '1' }`), and multiply your sizes by it (`calc(1.25rem * var(--shape, 1))`). With Tailwind, `@import "@uniweb/kit/looks.css";` after `@import "tailwindcss";` makes Tailwind's own corners, shadows and line heights follow `shape`, `depth` and `type-lines`. A size you set in your own `@theme` stays yours, heading sizes and spacing are yours to apply, and a base line height on `html` inside `@layer base` goes after the import. Declaring none, or variables of your own, is as valid, and nothing checks it.
+
 Colors, tokens, light and dark, fonts and `styles.css` are in `uniweb guide theme`.
 
 ## A section's own words
