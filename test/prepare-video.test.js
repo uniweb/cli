@@ -185,6 +185,27 @@ test('with no ffmpeg, a heavy video goes up blanked with a note saying how to ge
   assert.ok(!light.bytes.includes(Buffer.from(WHERE)))
 })
 
+test('⭐ with no ffmpeg, a top-level XMP box is blanked too: an editor writes where the video was taken there', () => {
+  const xmp = boxOf('uuid', Buffer.from('be7acfcb97a942e89c71999491e3afac', 'hex'), Buffer.from(`<x:xmpmeta>${WHERE}</x:xmpmeta>`, 'latin1'))
+  const other = boxOf('uuid', Buffer.alloc(16, 0x11), Buffer.from('another uuid box', 'latin1'))
+  const bytes = Buffer.concat([phoneBoxes(20), xmp, other])
+  const out = blankVideoMetadata(bytes)
+  assert.ok(!out.bytes.includes(Buffer.from(WHERE)))
+  assert.ok(!out.bytes.includes(Buffer.from('xmpmeta')))
+  assert.deepEqual(topBoxes(out.bytes), ['ftyp', 'moov', 'mdat', 'free', 'uuid'])
+  // CONTROL — a uuid box that isn't XMP stays.
+  assert.ok(out.bytes.includes(Buffer.from('another uuid box')))
+})
+
+test('with no ffmpeg, a file cut short in its media data still loses its location', () => {
+  const bytes = phoneBoxes(20).subarray(0, -10)
+  const out = blankVideoMetadata(bytes)
+  assert.equal(out.bytes.length, bytes.length)
+  assert.equal(out.seconds, 20)
+  assert.ok(!out.bytes.includes(Buffer.from(WHERE)))
+  assert.ok(!out.bytes.includes(Buffer.from('PhoneMaker')))
+})
+
 test('a file that is not boxes is left as it is', () => {
   assert.equal(blankVideoMetadata(Buffer.from('not a video at all')), null)
 })

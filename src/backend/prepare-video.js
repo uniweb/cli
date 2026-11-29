@@ -231,50 +231,74 @@ function withoutTools(bytes, kind) {
   }
 }
 
+/** The `uuid` box that holds a file's XMP packet. */
+const XMP_UUID = 'be7acfcb97a942e89c71999491e3afac'
+
+/**
+ * The boxes from `start` to `end`, each `{ type, start, header, end }`. The walk stops at the first
+ * box that doesn't fit, so a file cut short still gives the boxes ahead of the cut.
+ */
+function boxes(buf, start, end) {
+  const out = []
+  let at = start
+  while (at + 8 <= end) {
+    let size = buf.readUInt32BE(at)
+    let header = 8
+    if (size === 1) {
+      if (at + 16 > end) break
+      size = Number(buf.readBigUInt64BE(at + 8))
+      header = 16
+    } else if (size === 0) size = end - at // to the end
+    if (size < header || at + size > end) break
+    out.push({ type: buf.toString('latin1', at + 4, at + 8), start: at, header, end: at + size })
+    at += size
+  }
+  return out
+}
+
+/** A box made a `free` one, its bytes zeroed. */
+function blank(buf, box) {
+  buf.write('free', box.start + 4, 'latin1')
+  buf.fill(0, box.start + box.header, box.end)
+}
+
 /**
  * An MP4 or QuickTime file without its location and camera data, nothing else in it moved. The
- * metadata boxes in `moov` and in each `trak` (`udta`, `meta`) become `free` boxes with their bytes
- * zeroed, so no size or offset changes and every player skips them. A timed metadata track's samples
- * are not reached, which a remux with `ffmpeg` drops.
+ * metadata boxes in `moov` and in each `trak` (`udta`, `meta`), and a top-level XMP `uuid` box, become
+ * `free` boxes with their bytes zeroed, so no size or offset changes and every player skips them. A
+ * timed metadata track's samples are not reached, which a remux with `ffmpeg` drops.
+ * `@uniweb/sdk/media` holds the same rule for a member's upload in the browser, and gives the same
+ * bytes for the same file.
  *
  * @param {Buffer} bytes
  * @returns {{ bytes: Buffer, seconds?: number } | null} null when the file doesn't parse as boxes.
  *   `seconds`: its duration, from `mvhd`.
  */
 export function blankVideoMetadata(bytes) {
+  const top = boxes(bytes, 0, bytes.length)
+  if (!top.length) return null
   const out = Buffer.from(bytes)
   let seconds
-  const box = (at, end) => {
-    if (at + 8 > end) return null
-    let size = out.readUInt32BE(at)
-    let head = 8
-    if (size === 1) {
-      if (at + 16 > end) return null
-      size = Number(out.readBigUInt64BE(at + 8))
-      head = 16
-    } else if (size === 0) size = end - at
-    if (size < head || at + size > end) return null
-    return { type: out.toString('latin1', at + 4, at + 8), start: at + head, end: at + size }
-  }
-  const walk = (from, end, parent) => {
-    for (let at = from; at < end; ) {
-      const b = box(at, end)
-      if (!b) return false
-      if ((parent === 'moov' || parent === 'trak') && (b.type === 'udta' || b.type === 'meta')) {
-        out.write('free', at + 4, 'latin1')
-        out.fill(0, b.start, b.end)
-      } else if (b.type === 'moov' || b.type === 'trak') {
-        if (!walk(b.start, b.end, b.type)) return false
-      } else if (b.type === 'mvhd' && parent === 'moov') {
-        const v1 = out[b.start] === 1
-        const scale = out.readUInt32BE(b.start + (v1 ? 20 : 12))
-        const length = v1 ? Number(out.readBigUInt64BE(b.start + 24)) : out.readUInt32BE(b.start + 16)
-        if (scale > 0) seconds = length / scale
-      }
-      at = b.end
+  for (const box of top) {
+    if (box.type === 'uuid' && out.toString('hex', box.start + box.header, box.start + box.header + 16) === XMP_UUID) {
+      blank(out, box)
+      continue
     }
-    return true
+    if (box.type !== 'moov') continue
+    for (const b of boxes(out, box.start + box.header, box.end)) {
+      if (b.type === 'udta' || b.type === 'meta') blank(out, b)
+      else if (b.type === 'mvhd') {
+        // A full box whose version 1 widens its times: read only what the box holds.
+        const p = b.start + b.header
+        const v1 = out[p] === 1
+        if (b.end < p + (v1 ? 32 : 20)) continue
+        const scale = out.readUInt32BE(p + (v1 ? 20 : 12))
+        const length = v1 ? Number(out.readBigUInt64BE(p + 24)) : out.readUInt32BE(p + 16)
+        if (scale > 0) seconds = length / scale
+      } else if (b.type === 'trak') {
+        for (const c of boxes(out, b.start + b.header, b.end)) if (c.type === 'udta' || c.type === 'meta') blank(out, c)
+      }
+    }
   }
-  if (out.length < 8 || !walk(0, out.length, null)) return null
   return { bytes: out, ...(seconds ? { seconds } : {}) }
 }
