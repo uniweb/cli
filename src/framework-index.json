@@ -1,24 +1,24 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-29T19:30:32.950Z",
+  "generatedAt": "2026-11-29T19:35:07.915Z",
   "packages": {
     "@uniweb/agent": {
-      "version": "0.1.3"
+      "version": "0.1.4"
     },
     "@uniweb/api": {
-      "version": "1.7.9"
+      "version": "1.7.10"
     },
     "@uniweb/build": {
-      "version": "1.25.3"
+      "version": "1.26.0"
     },
     "@uniweb/content-reader": {
-      "version": "1.5.13"
+      "version": "1.5.14"
     },
     "@uniweb/content-writer": {
-      "version": "1.3.3"
+      "version": "1.3.4"
     },
     "@uniweb/core": {
-      "version": "1.6.18"
+      "version": "1.6.19"
     },
     "@uniweb/frame-bridge": {
       "version": "1.0.4"
@@ -27,7 +27,7 @@
       "version": "1.0.10"
     },
     "@uniweb/kit": {
-      "version": "1.7.24"
+      "version": "1.7.25"
     },
     "@uniweb/loom": {
       "version": "1.1.3"
@@ -39,13 +39,13 @@
       "version": "1.2.17"
     },
     "@uniweb/runtime": {
-      "version": "1.6.16"
+      "version": "1.6.17"
     },
     "@uniweb/scene": {
       "version": "1.0.1"
     },
     "@uniweb/schemas": {
-      "version": "1.7.12"
+      "version": "1.7.13"
     },
     "@uniweb/scholar": {
       "version": "1.1.3"
@@ -63,10 +63,10 @@
       "version": "1.2.17"
     },
     "@uniweb/theming": {
-      "version": "1.3.7"
+      "version": "1.3.8"
     },
     "@uniweb/unipress": {
-      "version": "1.1.43"
+      "version": "1.1.44"
     }
   },
   "templates": {
