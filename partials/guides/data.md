@@ -207,7 +207,7 @@ fetcher:
     apiKey: pk_public_123   # binding config that transport reads
 ```
 
-Selection is explicit and site-owned: `fetcher.transports[as]`, else `fetcher.transports.default`, else the framework's fetcher. Never secrets in `site.yml`/`queries.yml` — proxy through the same origin at the deployment layer. A failed fetch leaves its key `null` and names the message on `block.dataError[key]`; never `[]`. Choosing between an external query and a transport: `development/data-sources.md`. Full model: `reference/data-fetching.md`.
+Selection is explicit and site-owned: `fetcher.transports[as]`, else `fetcher.transports.default`, else the framework's fetcher. `site.yml` and `queries.yml` ship to the browser: a key made for it (`pk_public_…`) may sit there, never a secret; on a static host, a same-origin proxy you run attaches one. A failed fetch leaves its key `null` and names the message on `block.dataError[key]`; never `[]`. Choosing between an external query and a transport: `development/data-sources.md`. Full model: `reference/data-fetching.md`.
 
 ## Content handlers (Loom)
 
