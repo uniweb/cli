@@ -203,6 +203,7 @@ An administrator's session reads what their role reaches and changes nothing thr
 ```jsx
 const { available, elevated, until, ways, elevate, requestCode, elevateWithCode, lower, error } = useElevation()
 // available: the account holds a role that does more than read — offer it only then
+// a session asked for no confirmation (a site owner's) acts in full: elevated true, available false
 // ways.password: elevate({ password }); refusal: error.kind === 'auth'
 // ways.emailCode (an account made by an emailed code): requestCode(), then elevateWithCode({ code })
 // an account with a second factor: elevate({ password, code }); one that signs in through a provider: withProvider(id),
@@ -228,7 +229,7 @@ const { step, status, error, confirm } = useMailedLink()
 // step: null | 'verify' | 'reset' | 'signin' | 'request' | 'offer'   status: 'idle' | 'working' | 'done' | 'error'
 ```
 
-`verify` and `signin` finish by themselves on the page they land on: `verify` confirms the address without signing the person in, so its next step is a sign-in, and `signin` signs them in. `reset` waits for `confirm(password)` (`error.reason === 'password_too_short'`; the link works again), and `request` for `confirm()`, the visitor's own click. `offer` is what was sent to an address before it had an account here (an invitation, an entry shared with it, an integration's mail): it is claimed once someone is signed in, whatever their own address. The token leaves the page's address once its step is done. Render it where the root renders (a header or layout). Never copy the token anywhere.
+`verify` finishes by itself on the page it lands on, confirming the address without signing the person in, so its next step is a sign-in. `signin` waits for `confirm()`, the person's click: whatever opens a link first, a mail scanner's prefetch included, would spend it. `reset` waits for `confirm(password)` (`error.reason === 'password_too_short'`; the link works again), and `request` for `confirm()`, the visitor's own click. `offer` is what was sent to an address before it had an account here (an invitation, an entry shared with it, an integration's mail): it is claimed once someone is signed in, whatever their own address. The token leaves the page's address once its step is done. Render it where the root renders (a header or layout). Never copy the token anywhere.
 
 **Invitations** a unit's administrator sends wait for the member in `useInvitations()` (`invitations`, `accept(id)`, `decline(id)`); draw it where a signed-in member lands, since an invitation to an account comes with no link.
 
