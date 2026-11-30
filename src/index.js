@@ -1450,8 +1450,8 @@ async function main() {
   // and says how it begins (`blueprint.yml`) is given its own engine on this machine, started, and
   // the project pointed at it (`engine/setup.js`) — so "create, then work" is the whole of it.
   // Before git, so the first commit holds the project as it will run. A step that can't finish
-  // leaves the project on its mock, and says how to finish: `uniweb engine setup`.
-  // `--no-engine` keeps the mock; `--engine <dir>` takes the engine's files from a folder.
+  // leaves the project with no engine, and says how to finish: `uniweb engine setup`.
+  // `--no-engine` gives it none; `--engine <dir>` takes the engine's files from a folder.
   if (!isBlank && !args.includes('--no-engine')) {
     const { projectSite } = await import('./engine/verbs.js')
     const { isSolutionSite, setupEngine } = await import('./engine/setup.js')
@@ -1475,7 +1475,7 @@ async function main() {
         log(`  ${colors.dim}The engine's own guide, for you or your agent: ${prefix} engine guide${colors.reset}`)
       } else {
         log(`  ${colors.yellow}⚠ ${result.reason}${colors.reset}`)
-        log(`  ${colors.dim}The project runs on its mock backend until then. To finish: cd ${inPlace ? '.' : projectName} && ${prefix} engine setup${colors.reset}`)
+        log(`  ${colors.dim}Until then, \`uniweb dev\` runs the site with no engine, and what needs one doesn't show. To finish: cd ${inPlace ? '.' : projectName} && ${prefix} engine setup${colors.reset}`)
       }
     }
   }
@@ -1685,7 +1685,8 @@ ${colors.bright}Options:${colors.reset}
   --blank            Create an empty workspace (grow with \`uniweb add\`)
   --name <name>      Project name (overrides slugified basename when used with \`.\`)
   --no-git           Skip git repository initialization
-  --no-engine        A solution template: keep its mock backend, with no engine
+  --no-engine        A solution template: no engine yet (\`uniweb engine setup\`
+                     gives it one later)
   --engine <dir>     A solution template: its engine's files from <dir> (a
                      compose.yaml), not downloaded with \`uniweb engine get\`
 
