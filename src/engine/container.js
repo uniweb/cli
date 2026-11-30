@@ -1,9 +1,9 @@
 /**
  * THE ENGINE ON APPLE'S `container` — the same engine image, run without compose.
  *
- * Compose is Docker's: Apple's runtime (macOS 26 and later) runs one container from a command
+ * Compose is Docker's: Apple's `container` (macOS 26 and later) runs one container from a command
  * line. The engine is one container from one image, so the CLI runs it from the engine's run
- * contract, which is the same on every runtime:
+ * contract, which is the same under Docker and here:
  *
  *   - the image `compose.yaml` names for its `engine` service, loaded from the release's archive;
  *   - `--init`, and the engine's two ports published on loopback only;
@@ -19,9 +19,9 @@
  * as `docker compose up` recreates a service whose settings changed. ⛔ Never two containers on
  * one volume: the old one is removed before the new one runs.
  *
- * ⭐ THE HOST, FROM A CONTAINER. Apple's runtime gives a container no name for the machine it runs
+ * ⭐ THE HOST, FROM A CONTAINER. Apple's `container` gives a container no name for the machine it runs
  * on, and reaches it only at its network's gateway address, on a listener bound to that address,
- * not on loopback. So a start writes `UNIWEBD_FUNCTIONS_URL` with the gateway address the runtime
+ * not on loopback. So a start writes `UNIWEBD_FUNCTIONS_URL` with the gateway address it
  * states at that moment, and `uniweb dev`'s compute runner listens there (`../engine/dev.js`).
  *
  * @module
@@ -33,7 +33,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import yaml from 'js-yaml'
 import { runRelayed } from '../utils/closed-reader.js'
 
-/** The network the engine runs on: the runtime's own. The engine talks to nothing but the host. */
+/** The network the engine runs on: Apple's default one. The engine talks to nothing but the host. */
 const NETWORK = 'default'
 
 /** Where the engine keeps everything, in its volume (the run contract). */
@@ -91,7 +91,7 @@ export function containerRunning(dir, env) {
 }
 
 /**
- * The address a container reaches this machine at: its network's gateway, as the runtime states
+ * The address a container reaches this machine at: its network's gateway, as Apple's `container` states
  * it now — or null.
  *
  * @returns {string|null}
@@ -149,7 +149,7 @@ export function runArgs({ dir, env, image }) {
   return args
 }
 
-/** Load an images archive into the runtime. */
+/** Load an images archive into Apple's `container`. */
 export async function loadArchive(dir, file) {
   return (await runRelayed('container', ['image', 'load', '-i', file], { cwd: dir })) === 0
 }

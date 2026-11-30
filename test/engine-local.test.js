@@ -353,18 +353,18 @@ describe('the engine on Apple’s container', async () => {
   const container = await import('../src/engine/container.js')
   const { runnerHostOf } = await import('../src/engine/dev.js')
 
-  test('⭐ a folder runs on the runtime its .env names, and one naming none is Docker’s', () => {
+  test('⭐ a folder runs on the container system its .env names, and one naming none is Docker’s', () => {
     const h = home()
     try {
-      assert.equal(local.runtimeOf(engine('old', { env: 'ENGINE_PORT=4100\n' })), 'docker')
-      assert.equal(local.runtimeOf(engine('apple', { env: 'ENGINE_RUNTIME=container\n' })), 'container')
+      assert.equal(local.containerOf(engine('old', { env: 'ENGINE_PORT=4100\n' })), 'docker')
+      assert.equal(local.containerOf(engine('apple', { env: 'ENGINE_CONTAINER=apple\n' })), 'apple')
     } finally {
       h.restore()
     }
   })
 
-  test('a runtime that is not one is refused, naming the two', () => {
-    assert.match(local.chooseRuntime('podman').problem, /no runtime podman: use docker or container/)
+  test('a container system that is not one is refused, naming the two', () => {
+    assert.match(local.chooseContainer('podman').problem, /--container takes docker or apple, not podman/)
   })
 
   test('⭐ the runner’s address moves to the gateway, its port and path kept; compute off stays off', () => {

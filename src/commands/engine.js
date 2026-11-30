@@ -196,7 +196,7 @@ export async function engine(args = [], deps = {}) {
   const sub = args[0]
   if (sub !== 'get' && sub !== 'update' && !ENGINE_VERBS.includes(sub)) {
     console.log('uniweb engine <command>')
-    console.log('  setup [--engine <dir>] [--runtime docker|container]')
+    console.log('  setup [--engine <dir>] [--container docker|apple]')
     console.log('                          Give this project its engine on this machine, and point the project at it')
     console.log('  start | stop [<name>]   Start the project\'s engine (and wait until it answers), or stop it')
     console.log('  status [<name>]         Whether it runs, its addresses, and whether the CLI works with it')

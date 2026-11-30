@@ -2,7 +2,7 @@
  * `uniweb engine setup | start | stop | status | reset` — the engine on this machine, for the
  * project you are in (`./local.js` has where it lives and how a project finds it).
  *
- *   setup [--engine <dir>] [--runtime docker|container]
+ *   setup [--engine <dir>] [--container docker|apple]
  *                            give the project its engine and point it there (`./setup.js`); it
  *                            runs on Apple's `container` where that runs, else Docker
  *   start | stop [<name>]    start it and wait until it answers; stop it, keeping its data
@@ -36,8 +36,9 @@ import {
   originOf,
   readEngineFile,
   readEngineInfo,
-  runtimeOf,
-  runtimeProblem,
+  containerLabel,
+  containerOf,
+  containerSystemProblem,
   startEngine,
   stopEngine,
   waitReady,
@@ -69,12 +70,12 @@ export async function engineVerb(sub, rest) {
       return { exitCode: 2 }
     }
     const from = flagValue(rest, '--engine')
-    const runtime = flagValue(rest, '--runtime')
+    const container = flagValue(rest, '--container')
     const result = await setupEngine({
       siteDir: site.dir,
       projectName: site.projectName,
       from: from ? resolve(from) : null,
-      runtime,
+      container,
       log: (m) => console.log(m),
     })
     if (!result.ok) {
@@ -108,9 +109,9 @@ export async function engineVerb(sub, rest) {
 
   if (sub === 'status') {
     const info = readEngineInfo(dir)
-    const runtime = runtimeOf(dir)
-    const running = !runtimeProblem(runtime) && engineRunning(dir)
-    const on = runtime === 'container' ? "Apple's container" : 'Docker'
+    const system = containerOf(dir)
+    const running = !containerSystemProblem(system) && engineRunning(dir)
+    const on = containerLabel(system)
     console.log(`${c.bold}${name}${c.reset}  ${running ? `${c.green}running${c.reset}` : 'stopped'}  ${c.dim}on ${on} · ${dir}${c.reset}`)
     if (info) {
       say.dim(`API      ${info.api}`)
@@ -124,7 +125,7 @@ export async function engineVerb(sub, rest) {
     return { exitCode: 0 }
   }
 
-  const problem = runtimeProblem(runtimeOf(dir))
+  const problem = containerSystemProblem(containerOf(dir))
   if (problem) {
     say.err(problem)
     return { exitCode: 1 }
@@ -251,7 +252,7 @@ function positionals(args) {
   const out = []
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
-    if (a === '--engine' || a === '--org' || a === '--runtime') {
+    if (a === '--engine' || a === '--org' || a === '--container') {
       i++
       continue
     }

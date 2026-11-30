@@ -31,7 +31,8 @@ import yaml from 'js-yaml'
 import { DEFAULT_BACKEND_ORIGIN, loggedInOrigin } from '../utils/config.js'
 import { readRegistryAuth, fetchMe, runRegistryLogin } from '../utils/registry-auth.js'
 import {
-  chooseRuntime,
+  chooseContainer,
+  containerLabel,
   hostFor,
   engineDir,
   engineNameFor,
@@ -57,16 +58,16 @@ const COMPUTE_PATH = '/_compute'
  * @param {string} p.siteDir - the site whose `site.yml` is pointed at the engine
  * @param {string} p.projectName - names the engine
  * @param {string|null} [p.from] - a folder holding the engine's compose file, instead of `engine get`
- * @param {string|null} [p.runtime] - `docker` or `container`; by default Apple's `container` where
- *   it runs, else Docker (`chooseRuntime`)
+ * @param {string|null} [p.container] - `docker` or `apple`; by default Apple's `container` where
+ *   it runs, else Docker (`chooseContainer`)
  * @param {(line: string) => void} [p.log]
  * @returns {Promise<{ ok: true, dir: string, info: object, devPort: number } | { ok: false, reason: string }>}
  */
-export async function setupEngine({ siteDir, projectName, from = null, runtime: wanted = null, log = console.log }) {
-  // 1 · the runtime it runs on
-  const { runtime, problem } = chooseRuntime(wanted)
+export async function setupEngine({ siteDir, projectName, from = null, container: wanted = null, log = console.log }) {
+  // 1 · what runs its container
+  const { system, problem } = chooseContainer(wanted)
   if (problem) return { ok: false, reason: problem }
-  const host = hostFor(runtime)
+  const host = hostFor(system)
   if (!host) return { ok: false, reason: "Apple's container states no gateway address for its default network, which is how the engine reaches this machine." }
 
   // 2 · the handle, from the backend the CLI is signed in to
@@ -119,7 +120,7 @@ export async function setupEngine({ siteDir, projectName, from = null, runtime: 
   const enginePort = await freePorts(4100, 2, claimed)
   const devPort = await freePorts(4300, 1, new Set([...claimed, enginePort, enginePort + 1]))
   writeEnv(dir, {
-    ENGINE_RUNTIME: runtime,
+    ENGINE_CONTAINER: system,
     ENGINE_NAME: name,
     ENGINE_HANDLE: handle,
     ENGINE_PORT: enginePort,
@@ -128,7 +129,7 @@ export async function setupEngine({ siteDir, projectName, from = null, runtime: 
   })
 
   // 5 · start it
-  log(`→ Starting the engine (${name}) on ${runtime === 'container' ? "Apple's container" : 'Docker'}…`)
+  log(`→ Starting the engine (${name}) on ${containerLabel(system)}…`)
   if (!(await startEngine(dir))) return { ok: false, reason: `The engine did not start. See above, then: uniweb engine start ${name}` }
   const info = readEngineInfo(dir)
   if (!info) return { ok: false, reason: `The engine started but wrote no engine.json in ${dir}.` }

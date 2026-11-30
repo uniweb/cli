@@ -2294,7 +2294,7 @@ ${colors.bright}Options:${colors.reset}
 ${colors.cyan}${colors.bright}uniweb engine${colors.reset} ${colors.dim}— The Application Engine on this machine, for a solution's project${colors.reset}
 
 ${colors.bright}Usage:${colors.reset}
-  uniweb engine setup [--engine <dir>] [--runtime docker|container]
+  uniweb engine setup [--engine <dir>] [--container docker|apple]
                                          Give this project its engine, and point the project at it
   uniweb engine status [<name>]          Whether it runs, its addresses, whether the CLI works with it
   uniweb engine start | stop [<name>]    Start it and wait until it answers; stop it, keeping its data
@@ -2304,10 +2304,10 @@ ${colors.bright}Usage:${colors.reset}
   uniweb engine update [<dir>]           Bring downloaded files up to date (default: this directory)
 
 ${colors.bright}setup${colors.reset} picks what runs the engine: Apple's container where it runs (macOS 26 and later),
-else Docker, or the one ${colors.bright}--runtime${colors.reset} names. It takes your handle from the backend you are signed
+else Docker, or the one ${colors.bright}--container${colors.reset} names. It takes your handle from the backend you are signed
 in to (Uniweb by default), puts the engine's files in ~/.uniweb/engines/<name>/, loads its
 images, starts it, signs the CLI in to it, and names it in the site's $devBackend. The
-engine keeps the runtime it was set up on.
+engine keeps what it was set up on.
 \`uniweb create\` runs it for a solution template. With ${colors.bright}--engine <dir>${colors.reset}, the files come
 from that folder (a release's compose.yaml, guide and images) instead of being downloaded.
 

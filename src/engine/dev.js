@@ -4,7 +4,7 @@
  *   - it starts the engine when it is stopped, and says so;
  *   - its compute runner answers on the port the engine calls it on — the one
  *     `UNIWEBD_FUNCTIONS_URL` names in the engine's `.env` — on IPv4 loopback, which a container
- *     on Docker reaches, or at the gateway address that URL names on Apple's runtime
+ *     on Docker reaches, or at the gateway address that URL names on Apple's `container`
  *     (`runnerHostOf`); the site itself takes whatever port it takes;
  *   - it hands the dev server the engine's functions key, so its compute runner checks each call;
  *   - it registers the project's types (`uniweb register --schema-only`) when the engine holds
@@ -39,7 +39,7 @@ import { loggedInOrigin } from '../utils/config.js'
 import { readRegistryAuth } from '../utils/registry-auth.js'
 import { runRelayed } from '../utils/closed-reader.js'
 import { discoverFoundations } from '../utils/discover.js'
-import { engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, runtimeOf, runtimeProblem } from './local.js'
+import { engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
 import { bringUp, devBackendAddressOf } from './verbs.js'
 
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url))
@@ -63,7 +63,7 @@ export async function prepareDevEngine({ sitePath, rootDir }) {
   if (!found) return { port: null, foundationDir: null, engine: null }
   const { name, dir } = found
 
-  const problem = runtimeProblem(runtimeOf(dir))
+  const problem = containerSystemProblem(containerOf(dir))
   if (problem) {
     warn(`The engine ${name} can't start: ${problem}`)
   } else if (!engineRunning(dir)) {
@@ -98,7 +98,7 @@ export async function prepareDevEngine({ sitePath, rootDir }) {
 /**
  * Where the compute runner listens for the engine: on IPv4 loopback when the engine reaches this
  * machine by Docker's host name, which arrives there; at the address the runner's URL names when
- * it is one, as Apple's runtime reaches this machine only at its network's gateway. Null for
+ * it is one, as Apple's `container` reaches this machine only at its network's gateway. Null for
  * loopback, the runner's own default.
  *
  * @param {string|undefined} url - the engine's `UNIWEBD_FUNCTIONS_URL`
