@@ -203,7 +203,8 @@ An administrator's session reads what their role reaches and changes nothing thr
 ```jsx
 const { available, elevated, until, ways, elevate, requestCode, elevateWithCode, lower, error } = useElevation()
 // available: the account holds a role that does more than read — offer it only then
-// a session asked for no confirmation (a site owner's) acts in full: elevated true, available false
+// a session asked for no confirmation (the Solution Owner Console's, for the owner) acts in full: elevated true,
+//   available false; on the site's own pages the owner confirms, as every member does
 // ways.password: elevate({ password }); refusal: error.kind === 'auth'
 // ways.emailCode (an account made by an emailed code): requestCode(), then elevateWithCode({ code })
 // an account with a second factor: elevate({ password, code }); one that signs in through a provider: withProvider(id),
