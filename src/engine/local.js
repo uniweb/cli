@@ -347,7 +347,14 @@ export async function waitReady(url, ms = 60000) {
 }
 
 /**
- * A port nothing on this machine listens on, from `start` up — `count` of them in a row.
+ * Ports a browser's and Node's `fetch` refuse to call (the WHATWG fetch standard's bad ports, those
+ * above 1023): an engine or a runner on one would run and never be reached.
+ */
+const FETCH_REFUSES = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080])
+
+/**
+ * A port nothing on this machine listens on, from `start` up — `count` of them in a row, none of
+ * them one `fetch` refuses.
  *
  * @param {number} start
  * @param {number} [count]
@@ -358,7 +365,7 @@ export async function freePorts(start, count = 1, avoid = new Set()) {
   for (let port = start; port < start + 1000; port++) {
     let all = true
     for (let i = 0; i < count; i++) {
-      if (avoid.has(port + i) || !(await portFree(port + i))) {
+      if (avoid.has(port + i) || FETCH_REFUSES.has(port + i) || !(await portFree(port + i))) {
         all = false
         break
       }

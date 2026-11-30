@@ -419,3 +419,8 @@ describe('the engine on Apple’s container', async () => {
     }
   })
 })
+
+test('a port fetch refuses is never picked, so an engine on it is never unreachable', async () => {
+  assert.equal(await local.freePorts(4190, 1), 4191)
+  assert.equal(await local.freePorts(4189, 2, new Set()) !== 4189, true, '4189 and 4190 together: 4190 is refused')
+})
