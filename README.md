@@ -45,7 +45,7 @@ We recommend Uniweb hosting from a site's first pages. It is a paid service, and
 
 One project can be a website, a web app, or both, on one domain. When a site needs people to sign in, it turns on its own **Application Engine** with one line in `site.yml` (`backend: true` under `services:`). Accounts and sign-in, each member's data and who may see it, roles and teams, a store that takes payments through your own Stripe account, and an inbox are then already there. Your components reach the engine through [`@uniweb/sdk`](https://github.com/uniweb/sdk), the SDK, with no routes, tokens or fetch code of your own.
 
-Build the whole app on your machine, against the Docker Developer Edition. Then `uniweb publish` gives the site a dedicated engine with its own PostgreSQL database. Start from `starter`, as for any site. [Web Apps](https://github.com/uniweb/docs/tree/main/web-apps) in the docs covers the engine, the entity model and the SDK.
+Build the whole app on your machine, against the engine's Developer Edition. Then `uniweb publish` gives the site a dedicated engine with its own PostgreSQL database. Start from `starter`, as for any site. [Web Apps](https://github.com/uniweb/docs/tree/main/web-apps) in the docs covers the engine, the entity model and the SDK.
 
 ## One Site, Three Ways to Change It
 
