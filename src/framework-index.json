@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-30T00:15:20.230Z",
+  "generatedAt": "2026-11-30T01:37:57.126Z",
   "packages": {
     "@uniweb/agent": {
       "version": "0.1.5"
@@ -9,7 +9,7 @@
       "version": "1.7.11"
     },
     "@uniweb/build": {
-      "version": "1.26.2"
+      "version": "1.26.3"
     },
     "@uniweb/content-reader": {
       "version": "1.5.14"
@@ -18,7 +18,7 @@
       "version": "1.3.4"
     },
     "@uniweb/core": {
-      "version": "1.6.19"
+      "version": "1.6.20"
     },
     "@uniweb/frame-bridge": {
       "version": "1.0.4"
@@ -39,7 +39,7 @@
       "version": "1.2.17"
     },
     "@uniweb/runtime": {
-      "version": "1.6.17"
+      "version": "1.6.18"
     },
     "@uniweb/scene": {
       "version": "1.0.1"
@@ -51,7 +51,7 @@
       "version": "1.1.3"
     },
     "@uniweb/sdk": {
-      "version": "1.0.2"
+      "version": "1.1.0"
     },
     "@uniweb/semantic-parser": {
       "version": "1.13.6"
