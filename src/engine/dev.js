@@ -4,7 +4,8 @@
  *   - it starts the engine when it is stopped, and says so;
  *   - its compute runner answers on the port the engine calls it on — the one
  *     `UNIWEBD_FUNCTIONS_URL` names in the engine's `.env` — on IPv4 loopback, which a container
- *     reaches; the site itself takes whatever port it takes;
+ *     on Docker reaches, or at the gateway address that URL names on Apple's runtime
+ *     (`runnerHostOf`); the site itself takes whatever port it takes;
  *   - it hands the dev server the engine's functions key, so its compute runner checks each call;
  *   - it registers the project's types (`uniweb register --schema-only`) when the engine holds
  *     none of them yet, and again when `src/schemas` changes while it runs;
@@ -38,7 +39,7 @@ import { loggedInOrigin } from '../utils/config.js'
 import { readRegistryAuth } from '../utils/registry-auth.js'
 import { runRelayed } from '../utils/closed-reader.js'
 import { discoverFoundations } from '../utils/discover.js'
-import { dockerProblem, engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv } from './local.js'
+import { engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, runtimeOf, runtimeProblem } from './local.js'
 import { bringUp, devBackendAddressOf } from './verbs.js'
 
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url))
@@ -62,16 +63,18 @@ export async function prepareDevEngine({ sitePath, rootDir }) {
   if (!found) return { port: null, foundationDir: null, engine: null }
   const { name, dir } = found
 
-  const docker = dockerProblem()
-  if (docker) {
-    warn(`The engine ${name} can't start: ${docker}`)
+  const problem = runtimeProblem(runtimeOf(dir))
+  if (problem) {
+    warn(`The engine ${name} can't start: ${problem}`)
   } else if (!engineRunning(dir)) {
     note(`Starting the engine ${name}…`)
     if (!(await bringUp(dir))) warn(`The engine ${name} did not start; the site's backend won't answer.`)
   }
 
   const info = readEngineInfo(dir) || found.info
-  const port = portOf(readEnv(dir).UNIWEBD_FUNCTIONS_URL)
+  const runner = readEnv(dir).UNIWEBD_FUNCTIONS_URL
+  const port = portOf(runner)
+  const host = runnerHostOf(runner)
   const foundationDir = await foundationOf(sitePath, rootDir)
   // The site's workspace extensions are foundations of its too: registered as the primary is, and
   // named beside it in the blueprint, since a blueprint line may name a type or a function of one.
@@ -89,7 +92,25 @@ export async function prepareDevEngine({ sitePath, rootDir }) {
       note('blueprint.yml waits until every foundation of the site is registered on the engine.')
     }
   }
-  return { port, foundationDir, extensionDirs, engine: { dir, info }, functionsKey: readEngineFile(dir, info, 'functions_key') }
+  return { port, host, foundationDir, extensionDirs, engine: { dir, info }, functionsKey: readEngineFile(dir, info, 'functions_key') }
+}
+
+/**
+ * Where the compute runner listens for the engine: on IPv4 loopback when the engine reaches this
+ * machine by Docker's host name, which arrives there; at the address the runner's URL names when
+ * it is one, as Apple's runtime reaches this machine only at its network's gateway. Null for
+ * loopback, the runner's own default.
+ *
+ * @param {string|undefined} url - the engine's `UNIWEBD_FUNCTIONS_URL`
+ * @returns {string|null}
+ */
+export function runnerHostOf(url) {
+  try {
+    const host = new URL(url).hostname
+    return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ? host : null
+  } catch {
+    return null
+  }
 }
 
 /**

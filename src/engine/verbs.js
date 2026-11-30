@@ -2,7 +2,9 @@
  * `uniweb engine setup | start | stop | status | reset` — the engine on this machine, for the
  * project you are in (`./local.js` has where it lives and how a project finds it).
  *
- *   setup [--engine <dir>]   give the project its engine and point it there (`./setup.js`)
+ *   setup [--engine <dir>] [--runtime docker|container]
+ *                            give the project its engine and point it there (`./setup.js`); it
+ *                            runs on Apple's `container` where that runs, else Docker
  *   start | stop [<name>]    start it and wait until it answers; stop it, keeping its data
  *   status [<name>]          running or not, its addresses, and whether the CLI works with it
  *   guide [<name>]           print the engine's own guide (its AGENTS.md): what the backend
@@ -27,7 +29,6 @@ import { loggedInOrigin } from '../utils/config.js'
 import { runRegistryLogin } from '../utils/registry-auth.js'
 import { setupEngine } from './setup.js'
 import {
-  dockerProblem,
   engineDir,
   engineGuidePath,
   engineRunning,
@@ -35,6 +36,8 @@ import {
   originOf,
   readEngineFile,
   readEngineInfo,
+  runtimeOf,
+  runtimeProblem,
   startEngine,
   stopEngine,
   waitReady,
@@ -66,7 +69,14 @@ export async function engineVerb(sub, rest) {
       return { exitCode: 2 }
     }
     const from = flagValue(rest, '--engine')
-    const result = await setupEngine({ siteDir: site.dir, projectName: site.projectName, from: from ? resolve(from) : null, log: (m) => console.log(m) })
+    const runtime = flagValue(rest, '--runtime')
+    const result = await setupEngine({
+      siteDir: site.dir,
+      projectName: site.projectName,
+      from: from ? resolve(from) : null,
+      runtime,
+      log: (m) => console.log(m),
+    })
     if (!result.ok) {
       say.err(result.reason)
       return { exitCode: 1 }
@@ -98,8 +108,10 @@ export async function engineVerb(sub, rest) {
 
   if (sub === 'status') {
     const info = readEngineInfo(dir)
-    const running = !dockerProblem() && engineRunning(dir)
-    console.log(`${c.bold}${name}${c.reset}  ${running ? `${c.green}running${c.reset}` : 'stopped'}  ${c.dim}${dir}${c.reset}`)
+    const runtime = runtimeOf(dir)
+    const running = !runtimeProblem(runtime) && engineRunning(dir)
+    const on = runtime === 'container' ? "Apple's container" : 'Docker'
+    console.log(`${c.bold}${name}${c.reset}  ${running ? `${c.green}running${c.reset}` : 'stopped'}  ${c.dim}on ${on} · ${dir}${c.reset}`)
     if (info) {
       say.dim(`API      ${info.api}`)
       if (info.records) say.dim(`records  ${info.records}`)
@@ -112,9 +124,9 @@ export async function engineVerb(sub, rest) {
     return { exitCode: 0 }
   }
 
-  const docker = dockerProblem()
-  if (docker) {
-    say.err(docker)
+  const problem = runtimeProblem(runtimeOf(dir))
+  if (problem) {
+    say.err(problem)
     return { exitCode: 1 }
   }
 
@@ -239,7 +251,7 @@ function positionals(args) {
   const out = []
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
-    if (a === '--engine' || a === '--org') {
+    if (a === '--engine' || a === '--org' || a === '--runtime') {
       i++
       continue
     }

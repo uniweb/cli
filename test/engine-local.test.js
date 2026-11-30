@@ -348,3 +348,74 @@ test('⭐ once the dev server listens, the engine is told the site’s origin, w
     h.restore()
   }
 })
+
+describe('the engine on Apple’s container', async () => {
+  const container = await import('../src/engine/container.js')
+  const { runnerHostOf } = await import('../src/engine/dev.js')
+
+  test('⭐ a folder runs on the runtime its .env names, and one naming none is Docker’s', () => {
+    const h = home()
+    try {
+      assert.equal(local.runtimeOf(engine('old', { env: 'ENGINE_PORT=4100\n' })), 'docker')
+      assert.equal(local.runtimeOf(engine('apple', { env: 'ENGINE_RUNTIME=container\n' })), 'container')
+    } finally {
+      h.restore()
+    }
+  })
+
+  test('a runtime that is not one is refused, naming the two', () => {
+    assert.match(local.chooseRuntime('podman').problem, /no runtime podman: use docker or container/)
+  })
+
+  test('⭐ the runner’s address moves to the gateway, its port and path kept; compute off stays off', () => {
+    assert.equal(local.runnerUrlFor('http://host.docker.internal:4300/_compute', '192.168.65.1'), 'http://192.168.65.1:4300/_compute')
+    assert.equal(local.runnerUrlFor('', '192.168.65.1'), null)
+    assert.equal(local.runnerUrlFor('http://host.docker.internal:4300/_compute', null), null)
+  })
+
+  test('⭐ the runner listens at the address its URL names when that is one, else on loopback', () => {
+    assert.equal(runnerHostOf('http://192.168.65.1:4300/_compute'), '192.168.65.1')
+    assert.equal(runnerHostOf('http://host.docker.internal:4300/_compute'), null)
+    assert.equal(runnerHostOf(undefined), null)
+  })
+
+  test('⭐ the run follows the contract: the image compose.yaml names, loopback ports, the .env, one volume, the folder', () => {
+    const h = home()
+    try {
+      const dir = engine('club')
+      writeFileSync(join(dir, 'compose.yaml'), 'services:\n  engine:\n    image: uniweb-engine:local\n')
+      const env = {
+        ENGINE_NAME: 'club',
+        ENGINE_HANDLE: 'jane',
+        ENGINE_PORT: '4100',
+        ENGINE_APP_PORT: '4101',
+        UNIWEBD_FUNCTIONS_URL: 'http://192.168.65.1:4300/_compute',
+      }
+      const image = container.engineImage(dir)
+      assert.equal(image, 'uniweb-engine:local')
+      const args = container.runArgs({ dir, env, image })
+      assert.deepEqual(args.slice(0, 4), ['run', '-d', '--name', 'uniweb-engine-club'])
+      assert.ok(args.includes('--init'))
+      assert.ok(args.includes('127.0.0.1:4100:4100') && args.includes('127.0.0.1:4101:4101'), 'loopback only')
+      for (const pair of ['ENGINE_HANDLE=jane', 'ENGINE_PORT=4100', 'ENGINE_APP_PORT=4101', 'UNIWEBD_FUNCTIONS_URL=http://192.168.65.1:4300/_compute']) {
+        assert.ok(args.includes(pair), pair)
+      }
+      assert.ok(!args.some((a) => a.startsWith('ENGINE_STRIPE_LISTEN_SECRET')), 'unset: not passed')
+      assert.ok(args.includes('uniweb-engine-club-data:/var/lib/postgresql'))
+      assert.ok(args.includes(`${dir}:/engine-out`))
+      assert.equal(args.at(-1), 'uniweb-engine:local')
+    } finally {
+      h.restore()
+    }
+  })
+
+  test('a compose.yaml naming no engine image gives none', () => {
+    const h = home()
+    try {
+      const dir = engine('club')
+      assert.equal(container.engineImage(dir), null)
+    } finally {
+      h.restore()
+    }
+  })
+})

@@ -319,9 +319,11 @@ export async function dev(args = []) {
     const { prepareDevEngine } = await import('../engine/dev.js')
     devEngine = await prepareDevEngine({ sitePath, rootDir })
     // The runner answers on a server of its own, on the port the engine was given for it, on IPv4
-    // loopback, which a backend in Docker reaches (`@uniweb/build`'s `serveDevCompute`). The site
-    // itself takes whatever port it takes.
+    // loopback, which a backend in Docker reaches, or at the gateway address Apple's runtime
+    // reaches this machine at (`@uniweb/build`'s `serveDevCompute`). The site itself takes
+    // whatever port it takes.
     if (devEngine.port) env = { ...env, UNIWEB_FUNCTIONS_PORT: String(devEngine.port) }
+    if (devEngine.host) env = { ...env, UNIWEB_FUNCTIONS_HOST: devEngine.host }
     if (devEngine.functionsKey) env = { ...env, UNIWEB_FUNCTIONS_KEY: devEngine.functionsKey }
   }
   // That port or none: the dev server refuses to move past it (`dev-server.js`).

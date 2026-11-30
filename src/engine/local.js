@@ -1,6 +1,12 @@
 /**
- * THE ENGINE ON THIS MACHINE — a solution's backend run with Docker, one per project, kept outside
- * the project in `~/.uniweb/engines/<name>/`.
+ * THE ENGINE ON THIS MACHINE — a solution's backend run in a container, one per project, kept
+ * outside the project in `~/.uniweb/engines/<name>/`.
+ *
+ * ⭐ TWO RUNTIMES, ONE ENGINE. Docker runs it with the release's `compose.yaml`; Apple's `container`
+ * (macOS 26 and later) runs the same image from the engine's run contract (`./container.js`).
+ * `engine setup` picks one (`chooseRuntime`) and writes it to the folder's `.env` as
+ * `ENGINE_RUNTIME`, since the engine's data lives in that runtime's volume: every later verb uses
+ * the runtime the folder names (`runtimeOf`), and a folder naming none is Docker's.
  *
  * ⭐ THE CLI COMPOSES NOTHING ABOUT IT. The folder holds the engine's own files: the compose file
  * the backend gave (`engine get`), the `.env` the CLI writes for it, and what the engine writes
@@ -24,6 +30,48 @@ import { join } from 'node:path'
 import { createServer } from 'node:net'
 import { getAuthDir } from '../utils/registry-auth.js'
 import { runRelayed } from '../utils/closed-reader.js'
+import { containerProblem, containerRunning, gatewayAddress, loadArchive, runEngine, stopContainer, wipeContainer } from './container.js'
+
+/** The runtimes an engine runs on: Docker, with compose, and Apple's `container`. */
+export const RUNTIMES = ['docker', 'container']
+
+/** The runtime an engine's folder names, Docker when it names none. */
+export function runtimeOf(dir) {
+  return readEnv(dir).ENGINE_RUNTIME === 'container' ? 'container' : 'docker'
+}
+
+/** Why `runtime` can't run the engine here, in a sentence a person acts on — or null when it can. */
+export function runtimeProblem(runtime) {
+  return runtime === 'container' ? containerProblem() : dockerProblem()
+}
+
+/**
+ * The runtime a new engine runs on: the one asked for, else Apple's `container` when it is running
+ * here, else Docker. ⭐ Apple's is preferred where it runs, since it comes with the system and needs
+ * no Docker Desktop.
+ *
+ * @param {string|null} [wanted]
+ * @returns {{ runtime: string, problem: string|null }}
+ */
+export function chooseRuntime(wanted = null) {
+  if (wanted) {
+    if (!RUNTIMES.includes(wanted)) return { runtime: wanted, problem: `There is no runtime ${wanted}: use ${RUNTIMES.join(' or ')}.` }
+    return { runtime: wanted, problem: runtimeProblem(wanted) }
+  }
+  if (process.platform === 'darwin' && !containerProblem()) return { runtime: 'container', problem: null }
+  const docker = dockerProblem()
+  // Neither runs: on a Mac with Apple's runtime installed, starting it is the shorter way.
+  if (docker && process.platform === 'darwin') {
+    const apple = containerProblem()
+    if (apple && !/not installed/.test(apple)) return { runtime: 'container', problem: apple }
+  }
+  return { runtime: 'docker', problem: docker }
+}
+
+/** Where a container on `runtime` reaches this machine: the host name Docker gives, or Apple's gateway address. */
+export function hostFor(runtime) {
+  return runtime === 'container' ? gatewayAddress() : 'host.docker.internal'
+}
 
 /** Where every engine on this machine lives. */
 export function enginesDir() {
@@ -52,7 +100,8 @@ export function engineNameFor(projectName) {
 export function dockerProblem() {
   const info = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf8', timeout: 20000 })
   if (info.error?.code === 'ENOENT') {
-    return 'Docker is not installed. The engine runs in Docker: install Docker Desktop (https://www.docker.com/products/docker-desktop/), start it, and run this again.'
+    const apple = process.platform === 'darwin' ? " On macOS 26 and later, Apple's container runs it too: uniweb engine setup --runtime container" : ''
+    return `Docker is not installed. Install Docker Desktop (https://www.docker.com/products/docker-desktop/), start it, and run this again.${apple}`
   }
   // ⛔ `--format` exits 0 when the daemon can't be reached, printing no version: the version is the test.
   if (info.status !== 0 || !String(info.stdout || '').trim()) {
@@ -176,12 +225,29 @@ export function claimedPorts() {
 
 /** Whether the engine's own service is running. */
 export function engineRunning(dir) {
+  if (runtimeOf(dir) === 'container') return containerRunning(dir, readEnv(dir))
   const ps = spawnSync('docker', ['compose', 'ps', '--status', 'running', '--services'], { cwd: dir, encoding: 'utf8', timeout: 20000 })
   return ps.status === 0 && ps.stdout.split('\n').map((s) => s.trim()).includes('engine')
 }
 
 /**
- * Start the engine and wait until it is healthy (`docker compose up -d --wait`), its output relayed.
+ * The runner's address with its host made `host`, its port and path kept — or null when there is
+ * none to move (compute off) or no host to move it to.
+ */
+export function runnerUrlFor(url, host) {
+  if (!url || !host) return null
+  try {
+    const u = new URL(url)
+    u.hostname = host
+    return u.toString()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Start the engine and wait until it is healthy, its output relayed: `docker compose up -d --wait`,
+ * or on Apple's runtime a new container on its volume (`./container.js`).
  * Its images are loaded first when its folder holds ones not loaded yet (`loadImages`).
  *
  * @param {string} dir
@@ -193,6 +259,14 @@ export async function startEngine(dir) {
     console.error(`\x1b[31m✗\x1b[0m ${images.error}`)
     return false
   }
+  if (runtimeOf(dir) === 'container') {
+    // The runner's address is the gateway's as the runtime states it now.
+    const url = runnerUrlFor(readEnv(dir).UNIWEBD_FUNCTIONS_URL, hostFor('container'))
+    if (url) writeEnv(dir, { UNIWEBD_FUNCTIONS_URL: url })
+    const problem = await runEngine(dir, readEnv(dir), waitReady)
+    if (problem) console.error(`\x1b[31m✗\x1b[0m ${problem}`)
+    return !problem
+  }
   return (await runRelayed('docker', ['compose', 'up', '-d', '--wait'], { cwd: dir })) === 0
 }
 
@@ -200,7 +274,7 @@ export async function startEngine(dir) {
 const DOCKER_ARCH = { x64: 'amd64', arm64: 'arm64' }
 
 /**
- * Load the engine's images into Docker from the archive its folder holds for this machine
+ * Load the engine's images into its runtime from the archive its folder holds for this machine
  * (`images-<arch>.tar.gz`, as a release carries them), once per archive: a later start, or a
  * folder with no archive (images built or pulled another way), loads nothing.
  *
@@ -217,13 +291,15 @@ export async function loadImages(dir) {
   }
   const at = join(dir, file)
   const { size, mtimeMs } = statSync(at)
-  const stamp = `${file}:${size}:${Math.round(mtimeMs)}`
+  const runtime = runtimeOf(dir)
+  // Each runtime keeps images of its own, so the stamp names the one they went into.
+  const stamp = `${runtime === 'docker' ? '' : `${runtime}:`}${file}:${size}:${Math.round(mtimeMs)}`
   const marker = join(dir, '.images-loaded')
   if (existsSync(marker) && readFileSync(marker, 'utf8').trim() === stamp) return {}
-  console.log(`\x1b[36m→\x1b[0m Loading the engine's images into Docker (${file})…`)
-  if ((await runRelayed('docker', ['load', '-i', file], { cwd: dir })) !== 0) {
-    return { error: `Docker could not load ${at}.` }
-  }
+  const label = runtime === 'container' ? "Apple's container" : 'Docker'
+  console.log(`\x1b[36m→\x1b[0m Loading the engine's images into ${label} (${file})…`)
+  const loaded = runtime === 'container' ? await loadArchive(dir, file) : (await runRelayed('docker', ['load', '-i', file], { cwd: dir })) === 0
+  if (!loaded) return { error: `${label} could not load ${at}.` }
   writeFileSync(marker, stamp + '\n')
   return { loaded: file }
 }
@@ -239,11 +315,13 @@ export function engineGuidePath(dir) {
 
 /** Stop it, keeping its data. */
 export async function stopEngine(dir) {
+  if (runtimeOf(dir) === 'container') return stopContainer(dir, readEnv(dir))
   return (await runRelayed('docker', ['compose', 'stop'], { cwd: dir })) === 0
 }
 
 /** Remove its containers and its data (`down -v`): what `reset` starts over from. */
 export async function wipeEngine(dir) {
+  if (runtimeOf(dir) === 'container') return wipeContainer(dir, readEnv(dir))
   return (await runRelayed('docker', ['compose', 'down', '-v'], { cwd: dir })) === 0
 }
 
@@ -291,7 +369,7 @@ export async function freePorts(start, count = 1, avoid = new Set()) {
 }
 
 /**
- * Free on loopback and on every interface: a port Docker publishes may be bound on either, and a
+ * Free on loopback and on every interface: a port a runtime publishes may be bound on either, and a
  * bind on one can succeed beside the other's.
  */
 async function portFree(port) {
