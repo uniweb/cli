@@ -30,6 +30,7 @@ import {
 import { sentRoots } from '../utils/site-roots.js'
 import { humanBytes } from '../utils/bytes.js'
 import { anotherClientsSessionLines } from '../utils/registry-auth.js'
+import { refusedBlueprintLine } from './blueprint-reach.js'
 import {
   describeRequestError,
   describeWorkspace,
@@ -2515,6 +2516,15 @@ export async function pushSyncPackages({
       const space = describeStorageRefusal(problem)
       if (space) {
         error(`${label} push refused — ${space}`)
+        return null
+      }
+      // ⭐ A LINE OF `blueprint.yml` THE BACKEND REFUSES, such as a hook setting its check doesn't
+      // read, which the early check leaves to it: named at its place in the file, in the backend's
+      // words, on the create and the update alike. ⛔ Until 2026-11-30 it printed as the raw problem
+      // document, cut at 800 characters.
+      const blueprintLine = res.status === 400 ? refusedBlueprintLine(problem) : null
+      if (blueprintLine) {
+        error(`${label} push refused — ${blueprintLine}`)
         return null
       }
       // The package carried no identity for records the backend already stores, so

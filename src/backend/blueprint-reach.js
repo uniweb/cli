@@ -42,6 +42,30 @@ import { BLUEPRINT_FILE, readBlueprint, siteSelfScope } from '@uniweb/build/uwx'
 const { blueprintForWire, liftBlueprint, sameBlueprint } = uwx
 const COMPARABLE = [blueprintForWire, liftBlueprint, sameBlueprint].every((fn) => typeof fn === 'function')
 
+/** The path a backend names a refused line of the file at: the row's, then the line's place in the file. */
+const REFUSED_AT = 'services.backend.config.blueprint.'
+
+/**
+ * The line of `blueprint.yml` a backend refused, said as a sentence, or null when the refusal is not
+ * one.
+ *
+ * ⭐ WHAT THE EARLY CHECK LEAVES TO THE BACKEND IS MET HERE, such as what a hook's `settings` hold
+ * (`@uniweb/build`'s `uwx/blueprint-file.js`). The backend refuses every blueprint line the same way,
+ * as it states it (2026-11-30): a `400` with `rule: 'blueprint'`, whose `field` is the row's path,
+ * `services.backend.config.blueprint.`, then the line's place in the file, and whose `detail` is the
+ * sentence to show. A refusal of any other shape is not read as one.
+ *
+ * @param {object|null} problem - the refusal's problem document
+ * @returns {string|null} `blueprint.yml: \`integrations.shop.settings.signature_header\`: …`
+ */
+export function refusedBlueprintLine(problem) {
+  if (problem?.rule !== 'blueprint' || typeof problem.field !== 'string' || !problem.field.startsWith(REFUSED_AT)) return null
+  const place = problem.field.slice(REFUSED_AT.length)
+  if (!place) return null
+  const detail = typeof problem.detail === 'string' ? problem.detail.trim() : ''
+  return `${BLUEPRINT_FILE}: \`${place}\`${detail ? `: ${detail}${/[.!?]$/.test(detail) ? '' : '.'}` : ' is refused.'}`
+}
+
 /**
  * Whether a backend has been started from the site, by its status: `true` or `false`, or `null` when
  * the status says nothing (none was read, or it comes from a backend older than `backend_state`).
