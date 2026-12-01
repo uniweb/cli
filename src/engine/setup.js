@@ -143,7 +143,7 @@ export async function setupEngine({ siteDir, projectName, from = null, container
     }
   } else {
     const { engine } = await import('../commands/engine.js')
-    const got = await engine(['get', dir])
+    const got = await engine(['get', dir], { setup: true })
     if (got.exitCode !== 0) return { ok: false, reason: `The engine could not be downloaded from ${origin} (above).` }
     if (!existsSync(join(dir, 'compose.yaml'))) return { ok: false, reason: `What ${origin} gave holds no compose.yaml.` }
   }

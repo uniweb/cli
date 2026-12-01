@@ -304,3 +304,12 @@ test('paths are shown from here when under here, else from home, else whole', as
   if (!elsewhere.startsWith(process.cwd())) assert.equal(shown(elsewhere), join('~', 'nowhere-under-cwd-xyz', 'AGENTS.md'))
   assert.equal(shown('/opt/engine'), '/opt/engine')
 })
+
+test('run by setup, which starts the engine itself, get says no next step', async () => {
+  const backend = engineBackend()
+  const { engine } = await import('../src/commands/engine.js')
+  const res = await runVerb(tmp('uw-engine-'), (a) => engine(a, { setup: true }), ['get', 'eng'], { env: ENV, respond: backend.respond })
+  assert.equal(res.exitCode, 0, res.output)
+  assert.match(res.output, /Wrote 3 files/)
+  assert.doesNotMatch(res.output, /Next: follow/)
+})

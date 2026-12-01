@@ -207,7 +207,8 @@ function progressFor(file) {
 
 /**
  * @param {string[]} args
- * @param {{ fetchImpl?: typeof fetch, client?: BackendClient }} [deps] - tests
+ * @param {{ fetchImpl?: typeof fetch, client?: BackendClient, interactive?: boolean, ask?: Function, setup?: boolean }} [deps] -
+ *   tests; `setup` when `uniweb engine setup` gets the files, and starts the engine itself
  */
 export async function engine(args = [], deps = {}) {
   const sub = args[0]
@@ -315,7 +316,8 @@ export async function engine(args = [], deps = {}) {
   if (fetched === 0) say.ok(`The engine in ${where} is up to date${version ? ` (${version})` : ''}.`)
   else say.ok(`Wrote ${fetched} file${fetched === 1 ? '' : 's'} to ${where}${kept ? `, kept ${kept} unchanged` : ''}.`)
   const guide = checked.files.find((f) => f.path === 'AGENTS.md') ?? checked.files.find((f) => f.path === 'README.md')
-  if (guide) console.log(`Next: follow ${shown(guide.target)} to start it.`)
+  // Setup starts the engine itself, so the next step is only said to someone who ran `get`.
+  if (guide && !deps.setup) console.log(`Next: follow ${shown(guide.target)} to start it.`)
   return { exitCode: 0 }
 }
 
