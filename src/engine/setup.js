@@ -137,6 +137,14 @@ export async function setupEngine({ siteDir, projectName, from = null, container
   })
 
   // 5 · start it
+  // ⭐ Said BEFORE the first start [Diego, 2026-11-30, as backend relayed it: "The cli will need to
+  // tell users about the mac permission"]. macOS keeps this machine from reaching a container until
+  // Apple's container is allowed under Local Network, and its service can't ask for that itself, so
+  // the engine starts and never answers (measured 2026-11-30). The failure says it again
+  // (`./container.js`).
+  if (system === 'apple') {
+    log("→ On a Mac, this machine reaches the engine only once Apple's container is allowed in System Settings → Privacy & Security → Local Network. If you haven't allowed it, do it now, then run `container system stop` and `container system start`.")
+  }
   log(`→ Starting the engine (${name}) on ${containerLabel(system)}…`)
   if (!(await startEngine(dir))) return { ok: false, reason: `The engine did not start. See above, then: uniweb engine start ${name}` }
   const info = readEngineInfo(dir)
