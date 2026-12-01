@@ -10,11 +10,16 @@
  *      the engine founds its home org under it, so a bare-named foundation registers as
  *      `@<handle>/…` on the engine and on uniweb.app alike. A home org is founded once, so the
  *      handle is in place before the first start.
- *   3. The engine's files, into `~/.uniweb/engines/<name>/`: from that backend (`engine get`,
- *      whose licence the person accepts in the browser), or from a folder given with `--engine`.
+ *   3. Its check-in, then its files, into `~/.uniweb/engines/<name>/`. The check-in is the token
+ *      that backend gives the engine (`check-in.json`, `./check-in.js`), which it checks in with at
+ *      each start; a backend that offers no engine gives none, and the engine says once started
+ *      whether its release needs one. The files come from that backend (`engine get`, whose
+ *      licence the person accepts in the browser), or from a folder given with `--engine`.
  *   4. Its `.env`: its name, the handle, two free ports for it, and the address of the compute
  *      runner `uniweb dev` serves (`UNIWEBD_FUNCTIONS_URL`, on a port of the runner's own).
- *   5. Start it, and wait until it answers.
+ *   5. Start it, and wait until it answers. While it serves nothing (`engine.json`'s `refused`),
+ *      setup still points the project at it and returns why, beside the result: a licence to
+ *      accept or a lease to renew needs no new engine.
  *   6. The engine wrote its own key for the CLI (`engine.json`'s `cli_token`), which `uniweb dev`
  *      registers the project's data schemas with.
  *   7. `site.yml::$devBackend` names the engine's API and records, from `engine.json`.
@@ -37,6 +42,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import yaml from 'js-yaml'
+import { BackendClient } from '../backend/client.js'
 import { DEFAULT_BACKEND_ORIGIN, loggedInOrigin } from '../utils/config.js'
 import { readRegistryAuth, fetchMe, runRegistryLogin } from '../utils/registry-auth.js'
 import {
@@ -54,6 +60,7 @@ import {
   engineAtOrigin,
   claimedPorts,
 } from './local.js'
+import { engineStanding, makeCheckIn } from './check-in.js'
 
 /** The files of a release folder `--engine` takes, beside its images archive. */
 const RELEASE_FILES = new Set(['compose.yaml', '.env.example', 'AGENTS.md', 'README.md', 'LICENCE.md'])
@@ -69,7 +76,8 @@ const COMPUTE_PATH = '/_compute'
  * @param {string|null} [p.container] - `docker` or `apple`; by default Apple's `container` where
  *   it runs, else Docker (`chooseContainer`)
  * @param {(line: string) => void} [p.log]
- * @returns {Promise<{ ok: true, dir: string, info: object, devPort: number } | { ok: false, reason: string }>}
+ * @returns {Promise<{ ok: true, dir: string, info: object, devPort: number, refusal?: string[] } | { ok: false, reason: string }>}
+ *   `refusal`, lines to show, when the engine is set up and pointed at but serves nothing
  */
 export async function setupEngine({ siteDir, projectName, from = null, container: wanted = null, log = console.log }) {
   // 1 · what runs its container
@@ -104,10 +112,16 @@ export async function setupEngine({ siteDir, projectName, from = null, container
     return { ok: false, reason: `Your account on ${origin} has no handle yet, and the engine is made under it. Choose one there, then run: uniweb engine setup` }
   }
 
-  // 3 · the engine's files
+  // 3 · its check-in, then its files. The check-in first, from the backend the handle came from: a
+  // refusal (no access yet, a licence to accept) stops here, before anything is downloaded.
   const name = freeName(engineNameFor(projectName))
   const dir = engineDir(name)
   mkdirSync(dir, { recursive: true })
+  const checkIn = await makeCheckIn(dir, new BackendClient({ origin, command: 'Setting up the engine' }))
+  if (checkIn.refused) {
+    return { ok: false, reason: checkIn.accept ? `${checkIn.refused} Accept it here, then run this again: ${checkIn.accept}` : checkIn.refused }
+  }
+  if (checkIn.none) log(`→ ${checkIn.none}`)
   if (from) {
     if (!existsSync(join(from, 'compose.yaml'))) return { ok: false, reason: `${from} holds no compose.yaml, which is what runs the engine.` }
     // What a release carries for this machine: the compose file, the settings it reads, the guide
@@ -150,6 +164,18 @@ export async function setupEngine({ siteDir, projectName, from = null, container
   const info = readEngineInfo(dir)
   if (!info) return { ok: false, reason: `The engine started but wrote no engine.json in ${dir}.` }
   if (info.ready && !(await waitReady(info.ready))) return { ok: false, reason: `The engine did not answer at ${info.ready}.` }
+
+  // Whether it serves, as it says (`./check-in.js`). While it doesn't, the project is pointed at it
+  // all the same, so `uniweb dev` and `uniweb engine status` say why until it does.
+  const standing = engineStanding(info, name)
+  if (!standing.serving) {
+    writeDevBackend(siteDir, info)
+    const refusal =
+      checkIn.none && info.refused?.reason === 'engine_check_in_missing'
+        ? [`The engine ${name} serves nothing: its release needs a check-in from ${origin}, which gives none (engine_check_in_missing).`]
+        : standing.refusal
+    return { ok: true, dir, info, devPort, refusal }
+  }
 
   // 6 · the engine's own key, which `uniweb dev` registers the project's data schemas with. The
   // CLI's sign-in stays where it is (above).

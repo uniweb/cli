@@ -30,6 +30,7 @@ import { findWorkspaceRoot } from '../utils/workspace.js'
 import { workspacePackages } from '../utils/workspace-patterns.js'
 import { loggedInOrigin } from '../utils/config.js'
 import { setupEngine } from './setup.js'
+import { engineStanding } from './check-in.js'
 import {
   engineDir,
   engineGuidePath,
@@ -81,6 +82,11 @@ export async function engineVerb(sub, rest) {
     })
     if (!result.ok) {
       say.err(result.reason)
+      return { exitCode: 1 }
+    }
+    // Set up and pointed at, but serving nothing: what to do, and a non-zero exit for whoever runs it.
+    if (result.refusal) {
+      sayStanding({ refusal: result.refusal })
       return { exitCode: 1 }
     }
     printReady(result)
@@ -142,9 +148,12 @@ export async function engineVerb(sub, rest) {
       if (info.admin) say.dim(`admin    ${info.admin}`)
       if (info.owner?.sign_in) say.dim(`sign in  ${info.owner.sign_in}`)
       if (info.home_org) say.dim(`org      @${info.home_org}`)
+      if (info.version) say.dim(`release  ${info.version}`)
       // The CLI never signs in to it; one an earlier `uniweb engine setup` signed in is said.
       if (loggedInOrigin() === originOf(info.api)) say.err('The CLI is signed in to this engine, as an earlier `uniweb engine setup` left it. Sign in to Uniweb, where `uniweb publish` goes: uniweb login')
     }
+    // What it said when it last ran: whether it serves, and a newer release offered (`./check-in.js`).
+    sayStanding(engineStanding(info, name))
     return { exitCode: 0 }
   }
 
@@ -162,8 +171,15 @@ export async function engineVerb(sub, rest) {
 
   if (sub === 'start') {
     if (!(await bringUp(dir))) return { exitCode: 1 }
+    const info = readEngineInfo(dir)
+    const standing = engineStanding(info, name)
+    if (!standing.serving) {
+      sayStanding(standing)
+      return { exitCode: 1 }
+    }
     say.ok(`${name} is running.`)
-    printAddresses(readEngineInfo(dir))
+    printAddresses(info)
+    sayStanding({ notice: standing.notice })
     return { exitCode: 0 }
   }
 
@@ -177,7 +193,13 @@ export async function engineVerb(sub, rest) {
     // What `uniweb dev` registered went with the data (`./dev.js`).
     rmSync(join(dir, 'registered.json'), { force: true })
     if (!(await bringUp(dir))) return { exitCode: 1 }
+    const standing = engineStanding(readEngineInfo(dir), name)
+    if (!standing.serving) {
+      sayStanding(standing)
+      return { exitCode: 1 }
+    }
     say.ok(`${name} starts over. \`uniweb dev\` registers the project's data schemas again.`)
+    sayStanding({ notice: standing.notice })
     return { exitCode: 0 }
   }
 
@@ -204,6 +226,14 @@ function printReady({ dir, info, devPort }) {
   say.dim('`uniweb dev` registers the project\'s data schemas on it with its own key, then sends blueprint.yml, how it begins (`uniweb engine register` does both on its own).')
   say.dim('The engine\'s own guide, for you or your agent: uniweb engine guide')
   say.dim('Going live: uniweb publish, to Uniweb, where the CLI stays signed in.')
+}
+
+/** What an engine said of its standing (`./check-in.js`): a newer release offered, and why it serves nothing. */
+function sayStanding({ refusal = null, notice = null }) {
+  if (notice) say.info(notice)
+  if (!refusal) return
+  say.err(refusal[0])
+  for (const line of refusal.slice(1)) console.error(`  ${line}`)
 }
 
 function printAddresses(info) {

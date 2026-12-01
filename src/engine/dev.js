@@ -46,6 +46,7 @@ import { discoverFoundations } from '../utils/discover.js'
 import { engineFilePath, engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
 import { bringUp, devBackendAddressOf } from './verbs.js'
 import { raiseEngineFloor } from './floor.js'
+import { engineStanding } from './check-in.js'
 
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url))
 const REGISTERED = 'registered.json'
@@ -101,6 +102,14 @@ export async function registerProject({ sitePath, rootDir, dir, info }) {
   // The site's workspace extensions are foundations of its too: registered as the primary is, and
   // named beside it in the blueprint, since a blueprint line may name a type or a function of one.
   const extensionDirs = await extensionsOf(sitePath)
+  // ⭐ An engine that serves nothing takes no registration, and says why (`./check-in.js`): a
+  // registration would only meet its `503`, read as a type change it refused.
+  const standing = engineStanding(info, basename(dir))
+  if (standing.notice) note(standing.notice)
+  if (!standing.serving) {
+    warn(standing.refusal.join('\n  '))
+    return { foundationDir, extensionDirs, ready: false }
+  }
   if (!foundationDir) return { foundationDir, extensionDirs, ready: false }
   let ready = true
   for (const at of [foundationDir, ...extensionDirs]) {

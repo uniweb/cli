@@ -1480,7 +1480,12 @@ async function main() {
         from: typeof from === 'string' ? resolve(from) : null,
         log
       })
-      if (result.ok) {
+      if (result.ok && result.refusal) {
+        // Set up and pointed at, but serving nothing (`engine/check-in.js`): why, and what to do.
+        log(`  ${colors.yellow}⚠ ${result.refusal[0]}${colors.reset}`)
+        for (const line of result.refusal.slice(1)) log(`    ${line}`)
+        log(`  ${colors.dim}The project is pointed at it: \`uniweb dev\` and \`${prefix} engine status\` say the same until it serves.${colors.reset}`)
+      } else if (result.ok) {
         success(`Its engine runs at ${result.info.api.replace(/\/api$/, '')}. The CLI stays signed in to Uniweb, where \`uniweb publish\` goes.`)
         if (result.info.admin) log(`  ${colors.dim}Admin App: ${result.info.admin}${colors.reset}`)
         if (result.info.owner?.sign_in) log(`  ${colors.dim}Sign in as its owner: ${result.info.owner.sign_in}${colors.reset}`)
