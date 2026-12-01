@@ -58,7 +58,7 @@ test('⚖️ a backend that offers no engine (404) gives none, and setup goes on
 
 test('⛔ a refusal is shown as the backend sent it, and writes nothing', async () => {
   const cases = [
-    [403, { reason: 'engine_licence_not_accepted', detail: 'Accept the licence first.', accept_url: 'https://backend.example/engine' }, { refused: 'Accept the licence first.', accept: 'https://backend.example/engine' }],
+    [403, { reason: 'engine_licence_not_accepted', detail: 'Accept the licence first.', accept_url: 'https://backend.example/engine' }, { refused: 'Accept the licence first.', accept: 'https://backend.example/engine', licence: true }],
     [403, { reason: 'engine_elsewhere', detail: 'Not offered to this account.' }, { refused: "https://backend.example refused the engine's check-in: HTTP 403, Not offered to this account." }],
   ]
   for (const [status, body, expected] of cases) {

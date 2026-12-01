@@ -3,6 +3,8 @@
  *
  *   uniweb engine get [<dir>]      write the engine's files into <dir> (default `uniweb-engine`)
  *   uniweb engine update [<dir>]   the same, for a directory that holds them (default `.`)
+ *   uniweb engine licence [--accept <version>]   the engine's licence, or this account's acceptance of
+ *                                  a version of it (`../engine/licence.js`)
  *   uniweb engine setup | start | stop | status | reset   the engine running here, for this project
  *                                  (`../engine/verbs.js`)
  *
@@ -20,8 +22,9 @@
  * ⛔ A path that leaves <dir> (absolute, or with a `..` segment) is refused before anything
  * is written, and a file that doesn't match its size and SHA-256 is never kept.
  *
- * A refusal is shown as the backend sent it: a licence to accept first, with the address to
- * accept it at, or any other refusal with its detail.
+ * A licence this account hasn't accepted is shown, and a person at this terminal accepts it here;
+ * run unattended, the CLI accepts nothing and says how the person does (`../engine/licence.js`).
+ * Any other refusal is shown with its detail.
  *
  * Auth: the session of the backend you are logged in to (`uniweb login`) / UNIWEB_TOKEN.
  */
@@ -38,6 +41,9 @@ import { BackendClient } from '../backend/client.js'
 import { humanBytes } from '../utils/bytes.js'
 import { checkFlags } from '../utils/flag-guard.js'
 import { ENGINE_VERBS, engineVerb } from '../engine/verbs.js'
+import { acceptLicence, readLicence, settleLicence } from '../engine/licence.js'
+import { confirm, isNonInteractive } from '../utils/interactive.js'
+import { readFlagValue } from '../utils/args.js'
 
 const c = {
   reset: '\x1b[0m',
@@ -102,8 +108,14 @@ async function holds(file, { size, sha256 }) {
   return (await sha256Of(file)) === sha256
 }
 
-/** Ask for the listing. Returns `{ body }`, or `{ exitCode }` once a refusal is shown. */
-async function askForListing(client) {
+/**
+ * Ask for the listing. Returns `{ body }`, or `{ exitCode }` once a refusal is shown. A licence not
+ * yet accepted is settled first (`../engine/licence.js`), then asked once more.
+ *
+ * @param {object} client
+ * @param {{ interactive: boolean, ask: Function, again: string }} how
+ */
+async function askForListing(client, how) {
   let res
   try {
     res = await client.request(ROUTE, { query: { arch: process.arch } })
@@ -115,8 +127,15 @@ async function askForListing(client) {
   if (res.ok) return { body }
 
   if (res.status === 403 && body?.reason === 'engine_licence_not_accepted') {
-    say.err(body.detail || 'Accept the engine\'s licence first.')
-    if (body.accept_url) console.error(`  Accept it here, then run this command again: ${body.accept_url}`)
+    const settled = await settleLicence({ client, interactive: how.interactive, show: (line) => console.log(line), ask: how.ask, again: how.again })
+    if (settled.accepted) {
+      say.ok(`The engine's licence, version ${settled.accepted}, is accepted.`)
+      return askForListing(client, { ...how, interactive: false })
+    }
+    say.err(settled.stop[0])
+    for (const line of settled.stop.slice(1)) console.error(`  ${line}`)
+    // The app's page accepts it too, where the backend names one.
+    if (body.accept_url) console.error(`  Or accept it in the app: ${body.accept_url}`)
   } else if (res.status === 401) {
     say.err(`Your session on ${client.origin} is not accepted — sign in again: uniweb login`)
   } else if (res.status === 404) {
@@ -192,7 +211,7 @@ function progressFor(file) {
  */
 export async function engine(args = [], deps = {}) {
   const sub = args[0]
-  if (sub !== 'get' && sub !== 'update' && !ENGINE_VERBS.includes(sub)) {
+  if (sub !== 'get' && sub !== 'update' && sub !== 'licence' && !ENGINE_VERBS.includes(sub)) {
     console.log('uniweb engine <command>')
     console.log('  setup [--engine <dir>] [--container docker|apple]')
     console.log('                          Give this project its engine on this machine, and point the project at it')
@@ -203,6 +222,8 @@ export async function engine(args = [], deps = {}) {
     console.log('  guide [<name>]          Print the engine\'s own guide (its AGENTS.md), for you or your agent')
     console.log('  get [<dir>]             Download the Application Engine for this machine into <dir> (default uniweb-engine)')
     console.log('  update [<dir>]          Bring a downloaded engine up to date (default: this directory)')
+    console.log('  licence [--accept <version>]')
+    console.log('                          Show the engine\'s licence, or accept that version of it for your account')
     return { exitCode: sub ? 2 : 0 }
   }
 
@@ -212,6 +233,7 @@ export async function engine(args = [], deps = {}) {
     return { exitCode: 2 }
   }
   if (ENGINE_VERBS.includes(sub)) return engineVerb(sub, args.slice(1))
+  if (sub === 'licence') return licenceVerb(args.slice(1), deps.client ?? new BackendClient({ args, command: 'Reading the engine licence' }))
   const positional = args.slice(1).filter((a) => !a.startsWith('-'))
   if (positional.length > 1) {
     say.err(`Usage: uniweb engine ${sub} [<dir>]`)
@@ -225,8 +247,13 @@ export async function engine(args = [], deps = {}) {
 
   const client = deps.client ?? new BackendClient({ args, command: 'Getting the engine' })
   const fetchImpl = deps.fetchImpl ?? ((url, init) => globalThis.fetch(url, init))
+  const how = {
+    interactive: deps.interactive ?? !isNonInteractive(args),
+    ask: deps.ask ?? confirm,
+    again: `uniweb engine ${sub}${positional[0] ? ` ${positional[0]}` : ''}`,
+  }
 
-  let listing = await askForListing(client)
+  let listing = await askForListing(client, how)
   if (listing.exitCode != null) return listing
   let checked = filesOf(listing.body, dir)
   if (checked.error) {
@@ -258,7 +285,7 @@ export async function engine(args = [], deps = {}) {
         // An address lasts an hour, and a release can change under it: ask once for a fresh list
         // and carry on from this file.
         refreshed = true
-        listing = await askForListing(client)
+        listing = await askForListing(client, { ...how, interactive: false })
         if (listing.exitCode != null) return listing
         checked = filesOf(listing.body, dir)
         if (checked.error) {
@@ -289,6 +316,54 @@ export async function engine(args = [], deps = {}) {
   else say.ok(`Wrote ${fetched} file${fetched === 1 ? '' : 's'} to ${where}${kept ? `, kept ${kept} unchanged` : ''}.`)
   const guide = checked.files.find((f) => f.path === 'AGENTS.md') ?? checked.files.find((f) => f.path === 'README.md')
   if (guide) console.log(`Next: follow ${shown(guide.target)} to start it.`)
+  return { exitCode: 0 }
+}
+
+/**
+ * `uniweb engine licence [--accept <version>]`: the engine's current licence, its version and whether
+ * this account accepted it; or, with `--accept`, the account's acceptance of that version. The version
+ * names the text that was read, so an older or newer one is refused.
+ */
+async function licenceVerb(args, client) {
+  const version = readFlagValue(args, '--accept')
+  const accepting = args.some((a) => a === '--accept' || a.startsWith('--accept='))
+  const positional = args.filter((a, i) => !a.startsWith('-') && !(args[i - 1] === '--accept'))
+  if (positional.length > 0) {
+    say.err('Usage: uniweb engine licence [--accept <version>]')
+    return { exitCode: 2 }
+  }
+  if (accepting) {
+    if (!version) {
+      say.err('Name the version you accept, the one `uniweb engine licence` shows: uniweb engine licence --accept <version>')
+      return { exitCode: 2 }
+    }
+    const done = await acceptLicence(client, version)
+    if (done.error) {
+      say.err(done.error)
+      return { exitCode: 1 }
+    }
+    if ('outdated' in done) {
+      say.err(`Version ${version} isn't the engine's current licence${done.outdated ? `; the current one is version ${done.outdated}` : ''}. Read it: uniweb engine licence`)
+      return { exitCode: 1 }
+    }
+    say.ok(`Your account accepts the Application Engine's licence, version ${done.accepted}.`)
+    return { exitCode: 0 }
+  }
+  const read = await readLicence(client)
+  if (read.error) {
+    say.err(read.error)
+    return { exitCode: 1 }
+  }
+  const { licence, accepted } = read
+  const standing = accepted === licence.version
+    ? 'accepted by your account'
+    : accepted ? `your account accepted version ${accepted}` : 'not accepted by your account yet'
+  console.log(`The Application Engine's licence, version ${licence.version} (${standing})`)
+  if (licence.url) console.log(`Also at: ${licence.url}`)
+  console.log('')
+  console.log(licence.text.replace(/\s+$/, ''))
+  console.log('')
+  if (accepted !== licence.version) say.info(`To accept it: uniweb engine licence --accept ${licence.version}`)
   return { exitCode: 0 }
 }
 

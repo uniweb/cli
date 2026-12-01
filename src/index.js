@@ -2322,6 +2322,8 @@ ${colors.bright}Usage:${colors.reset}
   uniweb engine guide [<name>]           Print the engine's own guide, for you or your AI agent
   uniweb engine get [<dir>]              Download the engine's files into <dir> (default: uniweb-engine)
   uniweb engine update [<dir>]           Bring downloaded files up to date (default: this directory)
+  uniweb engine licence [--accept <version>]
+                                         Show the engine's licence, or accept that version of it
 
 ${colors.bright}setup${colors.reset} picks what runs the engine: Apple's container where it runs (macOS 26 and later),
 else Docker, or the one ${colors.bright}--container${colors.reset} names. It takes your handle from the backend you are signed
@@ -2331,6 +2333,10 @@ set up on. The CLI never signs in to it: it stays signed in to Uniweb, where a s
 published, and refuses \`uniweb login\` to the engine.
 \`uniweb create\` runs it for a solution template. With ${colors.bright}--engine <dir>${colors.reset}, the files come
 from that folder (a release's compose.yaml, guide and images) instead of being downloaded.
+
+The engine's ${colors.bright}licence${colors.reset} is the account holder's to accept. At a terminal, setup and \`get\` show it
+and ask. Run unattended, as by an agent, they accept nothing: show the person the licence
+(\`uniweb engine licence\`), and with their yes, run \`uniweb engine licence --accept <version>\`.
 
 ${colors.bright}uniweb dev${colors.reset} then starts the engine if it is stopped, registers the project's data schemas
 with the engine's own key, again whenever they change, sends blueprint.yml once, and answers

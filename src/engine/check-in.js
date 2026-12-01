@@ -33,7 +33,7 @@ const TOKEN_ROUTE = '/dev/engine/token'
  *
  * @param {string} dir - the engine's folder
  * @param {{ request: Function, origin: string }} client - a `BackendClient`, signed in
- * @returns {Promise<{ made: true } | { kept: true } | { none: string } | { refused: string, accept?: string }>}
+ * @returns {Promise<{ made: true } | { kept: true } | { none: string } | { refused: string, accept?: string, licence?: true }>}
  *   `made` once written; `kept` when the folder holds one already; `none` when the backend gives
  *   none, offering no engine or no such route (go on: the engine says whether it needs one);
  *   `refused` with what to say, as sent
@@ -65,8 +65,9 @@ export async function makeCheckIn(dir, client) {
   }
   if (res.status === 404) return { none: `${client.origin} gives no engine check-in, so this one has none.` }
   if (res.status === 401) return { refused: `Your session on ${client.origin} is not accepted. Sign in again: uniweb login` }
+  // Marked, so setup can show the licence and take the person's yes (`./licence.js`).
   if (res.status === 403 && body?.reason === 'engine_licence_not_accepted') {
-    return { refused: body.detail || "Accept the engine's licence first.", accept: body.accept_url }
+    return { refused: body.detail || "Accept the engine's licence first.", accept: body.accept_url, licence: true }
   }
   return { refused: `${client.origin} refused the engine's check-in: HTTP ${res.status}${body?.detail ? `, ${body.detail}` : ''}` }
 }

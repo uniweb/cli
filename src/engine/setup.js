@@ -61,6 +61,8 @@ import {
   claimedPorts,
 } from './local.js'
 import { engineStanding, makeCheckIn } from './check-in.js'
+import { settleLicence } from './licence.js'
+import { confirm, isNonInteractive } from '../utils/interactive.js'
 
 /** The files of a release folder `--engine` takes, beside its images archive. */
 const RELEASE_FILES = new Set(['compose.yaml', '.env.example', 'AGENTS.md', 'README.md', 'LICENCE.md'])
@@ -76,10 +78,12 @@ const COMPUTE_PATH = '/_compute'
  * @param {string|null} [p.container] - `docker` or `apple`; by default Apple's `container` where
  *   it runs, else Docker (`chooseContainer`)
  * @param {(line: string) => void} [p.log]
+ * @param {boolean|null} [p.interactive] - a person at this terminal; by default, unless run without one
+ * @param {((question: string) => Promise<boolean>)|null} [p.ask] - the yes/no question; by default the CLI's
  * @returns {Promise<{ ok: true, dir: string, info: object, devPort: number, refusal?: string[] } | { ok: false, reason: string }>}
  *   `refusal`, lines to show, when the engine is set up and pointed at but serves nothing
  */
-export async function setupEngine({ siteDir, projectName, from = null, container: wanted = null, log = console.log }) {
+export async function setupEngine({ siteDir, projectName, from = null, container: wanted = null, log = console.log, interactive = null, ask = null }) {
   // 1 · what runs its container
   const { system, problem } = chooseContainer(wanted)
   if (problem) return { ok: false, reason: problem }
@@ -113,15 +117,21 @@ export async function setupEngine({ siteDir, projectName, from = null, container
   }
 
   // 3 · its check-in, then its files. The check-in first, from the backend the handle came from: a
-  // refusal (a licence to accept, a session not accepted) stops here, before anything is downloaded.
+  // refusal stops here, before anything is downloaded. A licence not yet accepted is shown, and a
+  // person at this terminal accepts it here; run unattended, the person is told how (`./licence.js`).
   const name = freeName(engineNameFor(projectName))
   const dir = engineDir(name)
   mkdirSync(dir, { recursive: true })
-  const checkIn = await makeCheckIn(dir, new BackendClient({ origin, command: 'Setting up the engine' }))
-  if (checkIn.refused) {
-    // On a line of its own, as `uniweb engine get` says it: the backend's detail may end without a stop.
-    return { ok: false, reason: checkIn.accept ? `${checkIn.refused}\n  Accept it here, then run this again: ${checkIn.accept}` : checkIn.refused }
+  const client = new BackendClient({ origin, command: 'Setting up the engine' })
+  let checkIn = await makeCheckIn(dir, client)
+  if (checkIn.licence) {
+    const settled = await settleLicence({ client, interactive: interactive ?? !isNonInteractive(process.argv.slice(2)), show: log, ask: ask ?? confirm, again: 'uniweb engine setup' })
+    // The app's page accepts it too, where the backend names one.
+    if (!settled.accepted) return { ok: false, reason: [...settled.stop, ...(checkIn.accept ? [`Or accept it in the app: ${checkIn.accept}`] : [])].join('\n  ') }
+    log(`→ The engine's licence, version ${settled.accepted}, is accepted.`)
+    checkIn = await makeCheckIn(dir, client)
   }
+  if (checkIn.refused) return { ok: false, reason: checkIn.refused }
   if (checkIn.none) log(`→ ${checkIn.none}`)
   if (from) {
     if (!existsSync(join(from, 'compose.yaml'))) return { ok: false, reason: `${from} holds no compose.yaml, which is what runs the engine.` }

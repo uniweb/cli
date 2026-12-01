@@ -146,15 +146,98 @@ test('placeIn: only a relative, `/`-separated path inside the directory', () => 
   }
 })
 
-test('a licence not yet accepted is shown as sent, with where to accept it', async () => {
-  const backend = engineBackend({
-    refuse: () => Response.json({ status: 403, reason: 'engine_licence_not_accepted', detail: 'Accept the engine licence (version 1) first.', accept_url: 'http://app.test/engine' }, { status: 403 })
-  })
+/**
+ * A backend whose engine needs licence 1 accepted first. `/dev/engine/licence` answers it and takes
+ * the acceptance, and the listing refuses until then, naming the app's page as well.
+ */
+function licenceBackend() {
+  const state = { accepted: false, posts: [] }
+  const files = engineBackend()
+  const respond = async (url, init = {}) => {
+    const u = new URL(url)
+    if (u.pathname === '/dev/engine/licence') {
+      if ((init.method || 'GET') === 'POST') {
+        const body = JSON.parse(init.body)
+        state.posts.push(body)
+        if (body.version !== '1') return Response.json({ reason: 'engine_licence_outdated', licence: { version: '1' } }, { status: 409 })
+        state.accepted = true
+      }
+      return Response.json({ version: '2026.11.24', licence: { version: '1', text: '# The engine licence\n\nYou may run it on your machine.\n' }, accepted_version: state.accepted ? '1' : null, eligible: state.accepted })
+    }
+    if (u.pathname === '/dev/engine' && !state.accepted) {
+      return Response.json({ reason: 'engine_licence_not_accepted', detail: 'Accept the engine licence (version 1) first.', accept_url: 'http://app.test/engine' }, { status: 403 })
+    }
+    return files.respond(url, init)
+  }
+  return { respond, state }
+}
+
+test('⛔ run unattended, a licence not yet accepted is accepted by nobody: the person is told how', async () => {
+  const backend = licenceBackend()
   const { exitCode, output, dir } = await run(['get', 'eng'], backend)
   assert.equal(exitCode, 1)
-  assert.match(output, /Accept the engine licence \(version 1\) first\./)
-  assert.match(output, /Accept it here, then run this command again: http:\/\/app\.test\/engine/)
+  assert.match(output, /licence, version 1, is for the person whose account this is to accept/)
+  assert.match(output, /Show it to them: uniweb engine licence/)
+  assert.match(output, /With their yes: uniweb engine licence --accept 1/)
+  assert.match(output, /Then: uniweb engine get eng/)
+  assert.match(output, /Or accept it in the app: http:\/\/app\.test\/engine/)
+  assert.deepEqual(backend.state.posts, [], 'nothing accepted')
   assert.ok(!existsSync(join(dir, 'eng')))
+})
+
+async function runAt(args, backend, answer) {
+  const { engine } = await import('../src/commands/engine.js')
+  const asked = []
+  const dir = tmp('uw-engine-')
+  const res = await runVerb(dir, (a) => engine(a, { interactive: true, ask: async (q) => (asked.push(q), answer) }), args, { env: ENV, respond: backend.respond })
+  return { ...res, dir, asked }
+}
+
+test('⭐ at a terminal, the licence is shown and the person\'s yes accepted, then the engine downloads', async () => {
+  const backend = licenceBackend()
+  const { exitCode, output, dir, asked } = await runAt(['get', 'eng'], backend, true)
+  assert.equal(exitCode, 0, output)
+  assert.match(output, /You may run it on your machine\./)
+  assert.deepEqual(asked, ["Do you accept the Application Engine's licence, version 1?"])
+  assert.deepEqual(backend.state.posts, [{ version: '1' }])
+  assert.match(output, /The engine's licence, version 1, is accepted\./)
+  for (const [path, bytes] of Object.entries(FILES)) assert.deepEqual(readFileSync(join(dir, 'eng', path)), bytes)
+})
+
+test('at a terminal, a no accepts nothing and downloads nothing', async () => {
+  const backend = licenceBackend()
+  const { exitCode, output, dir } = await runAt(['get', 'eng'], backend, false)
+  assert.equal(exitCode, 1)
+  assert.match(output, /licence isn't accepted, so the engine can't be set up/)
+  assert.deepEqual(backend.state.posts, [])
+  assert.ok(!existsSync(join(dir, 'eng')))
+})
+
+test('⭐ uniweb engine licence shows the licence and whether the account accepted it; --accept records that version', async () => {
+  const backend = licenceBackend()
+  let r = await run(['licence'], backend)
+  assert.equal(r.exitCode, 0, r.output)
+  assert.match(r.output, /licence, version 1 \(not accepted by your account yet\)/)
+  assert.match(r.output, /You may run it on your machine\./)
+  assert.match(r.output, /To accept it: uniweb engine licence --accept 1/)
+  r = await run(['licence', '--accept', '1'], backend)
+  assert.equal(r.exitCode, 0, r.output)
+  assert.match(r.output, /Your account accepts the Application Engine's licence, version 1\./)
+  assert.deepEqual(backend.state.posts, [{ version: '1' }])
+  r = await run(['licence'], backend)
+  assert.match(r.output, /version 1 \(accepted by your account\)/)
+  assert.doesNotMatch(r.output, /To accept it/)
+})
+
+test('⛔ --accept takes the version shown and no other; a bare --accept says what to write', async () => {
+  const backend = licenceBackend()
+  let r = await run(['licence', '--accept', '2'], backend)
+  assert.equal(r.exitCode, 1)
+  assert.match(r.output, /Version 2 isn't the engine's current licence; the current one is version 1/)
+  r = await run(['licence', '--accept'], backend)
+  assert.equal(r.exitCode, 2)
+  assert.match(r.output, /uniweb engine licence --accept <version>/)
+  assert.equal(backend.state.accepted, false)
 })
 
 test('any other refusal is shown with its detail; a backend with no engine says it offers none', async () => {
