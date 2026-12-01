@@ -64,8 +64,10 @@ export async function acceptLicence(client, version) {
   }
   const body = await res.json().catch(() => null)
   if (res.ok) return { accepted: body?.accepted_version != null ? String(body.accepted_version) : String(version) }
+  // The text changed after the person read it. The current version is named, never accepted here:
+  // that would accept a text nobody was shown. A fresh read shows it.
   if (res.status === 409 && body?.reason === 'engine_licence_outdated') {
-    return { outdated: body?.licence?.version != null ? String(body.licence.version) : null }
+    return { outdated: body?.current_version != null ? String(body.current_version) : null }
   }
   if (res.status === 401) return { error: `Your session on ${client.origin} is not accepted. Sign in again: uniweb login` }
   return { error: `${client.origin} refused the acceptance: HTTP ${res.status}${body?.detail ? `, ${body.detail}` : ''}` }

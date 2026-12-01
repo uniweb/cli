@@ -52,7 +52,8 @@ test('⭐ an acceptance names the version read; another version is refused as ou
   const c = client()
   assert.deepEqual(await acceptLicence(c, '1'), { accepted: '1' })
   assert.deepEqual(c.calls, [{ path: '/dev/engine/licence', method: 'POST', body: { version: '1' } }])
-  const outdated = client({ post: () => Response.json({ reason: 'engine_licence_outdated', licence: { version: '2' } }, { status: 409 }) })
+  // The 409 as backend answers it: the current version in `current_version`.
+  const outdated = client({ post: () => Response.json({ status: 409, title: 'Conflict', detail: 'licence version 1 is not the current one, 2', reason: 'engine_licence_outdated', current_version: '2' }, { status: 409 }) })
   assert.deepEqual(await acceptLicence(outdated, '1'), { outdated: '2' })
   assert.match((await acceptLicence(client({ post: () => Response.json({ detail: 'nope' }, { status: 500 }) }), '1')).error, /refused the acceptance: HTTP 500, nope/)
 })
@@ -86,7 +87,7 @@ test('at a terminal, a no accepts nothing; a licence changed while read is said,
   const declined = await settleLicence({ client: no, interactive: true, show: () => {}, ask: async () => false, again: 'uniweb engine setup' })
   assert.match(declined.stop[0], /licence isn't accepted/)
   assert.ok(!no.calls.some((call) => call.method === 'POST'))
-  const changed = client({ post: () => Response.json({ reason: 'engine_licence_outdated', licence: { version: '2' } }, { status: 409 }) })
+  const changed = client({ post: () => Response.json({ reason: 'engine_licence_outdated', current_version: '2' }, { status: 409 }) })
   const out = await settleLicence({ client: changed, interactive: true, show: () => {}, ask: async () => true, again: 'uniweb engine setup' })
   assert.match(out.stop[0], /changed while you read it: the current one is version 2/)
 })

@@ -159,7 +159,7 @@ function licenceBackend() {
       if ((init.method || 'GET') === 'POST') {
         const body = JSON.parse(init.body)
         state.posts.push(body)
-        if (body.version !== '1') return Response.json({ reason: 'engine_licence_outdated', licence: { version: '1' } }, { status: 409 })
+        if (body.version !== '1') return Response.json({ status: 409, reason: 'engine_licence_outdated', detail: `licence version ${body.version} is not the current one, 1`, current_version: '1' }, { status: 409 })
         state.accepted = true
       }
       return Response.json({ version: '2026.11.24', licence: { version: '1', text: '# The engine licence\n\nYou may run it on your machine.\n' }, accepted_version: state.accepted ? '1' : null, eligible: state.accepted })
