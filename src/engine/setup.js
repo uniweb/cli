@@ -119,7 +119,8 @@ export async function setupEngine({ siteDir, projectName, from = null, container
   mkdirSync(dir, { recursive: true })
   const checkIn = await makeCheckIn(dir, new BackendClient({ origin, command: 'Setting up the engine' }))
   if (checkIn.refused) {
-    return { ok: false, reason: checkIn.accept ? `${checkIn.refused} Accept it here, then run this again: ${checkIn.accept}` : checkIn.refused }
+    // On a line of its own, as `uniweb engine get` says it: the backend's detail may end without a stop.
+    return { ok: false, reason: checkIn.accept ? `${checkIn.refused}\n  Accept it here, then run this again: ${checkIn.accept}` : checkIn.refused }
   }
   if (checkIn.none) log(`→ ${checkIn.none}`)
   if (from) {
