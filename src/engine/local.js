@@ -259,9 +259,12 @@ export async function startEngine(dir) {
     return false
   }
   if (containerOf(dir) === 'apple') {
-    // The runner's address is the gateway's as Apple's `container` states it now.
-    const url = runnerUrlFor(readEnv(dir).UNIWEBD_FUNCTIONS_URL, hostFor('apple'))
+    // The runner's address is the gateway's as Apple's `container` states it now, and so is the host
+    // the engine checks in through when its backend is on this machine (`./container.js`).
+    const host = hostFor('apple')
+    const url = runnerUrlFor(readEnv(dir).UNIWEBD_FUNCTIONS_URL, host)
     if (url) writeEnv(dir, { UNIWEBD_FUNCTIONS_URL: url })
+    if (host) writeEnv(dir, { UNIWEBD_ENGINE_HOST: host })
     const problem = await runEngine(dir, readEnv(dir), waitReady)
     if (problem) console.error(`\x1b[31m✗\x1b[0m ${problem}`)
     return !problem

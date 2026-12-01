@@ -416,6 +416,9 @@ describe('the engine on Apple’s container', async () => {
         assert.ok(args.includes(pair), pair)
       }
       assert.ok(!args.some((a) => a.startsWith('ENGINE_STRIPE_LISTEN_SECRET')), 'unset: not passed')
+      assert.ok(!args.some((a) => a.startsWith('UNIWEBD_ENGINE_HOST')), 'unset: not passed')
+      // The gateway, where the engine checks in when its backend is on this machine.
+      assert.ok(container.runArgs({ dir, env: { ...env, UNIWEBD_ENGINE_HOST: '192.168.65.1' }, image }).includes('UNIWEBD_ENGINE_HOST=192.168.65.1'))
       assert.ok(args.includes('uniweb-engine-club-data:/var/lib/postgresql'))
       assert.ok(args.includes(`${dir}:/engine-out`))
       assert.equal(args.at(-1), 'uniweb-engine:local')

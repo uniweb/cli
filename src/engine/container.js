@@ -8,7 +8,7 @@
  *   - the image `compose.yaml` names for its `engine` service, loaded from the release's archive;
  *   - `--init`, and the engine's two ports published on loopback only;
  *   - the variables the CLI wrote to `.env`: `ENGINE_HANDLE`, `ENGINE_PORT`, `ENGINE_APP_PORT`,
- *     `UNIWEBD_FUNCTIONS_URL` and, when set, `ENGINE_STRIPE_LISTEN_SECRET`;
+ *     `UNIWEBD_FUNCTIONS_URL` and, when set, `UNIWEBD_ENGINE_HOST` and `ENGINE_STRIPE_LISTEN_SECRET`;
  *   - one named volume at `/var/lib/postgresql`, which holds everything the engine keeps;
  *   - the engine's folder at `/engine-out`, where it writes `engine.json`, `cli-token` and
  *     `functions-key`;
@@ -23,6 +23,10 @@
  * on, and reaches it only at its network's gateway address, on a listener bound to that address,
  * not on loopback. So a start writes `UNIWEBD_FUNCTIONS_URL` with the gateway address it
  * states at that moment, and `uniweb dev`'s compute runner listens there (`../engine/dev.js`).
+ * It writes the same address as `UNIWEBD_ENGINE_HOST`, the host the engine puts in place of a
+ * loopback one in the address it checks in at: the `host.docker.internal` it takes otherwise
+ * doesn't resolve here (measured 2026-12-01, Apple's `container` 1.7.1). A backend on this machine
+ * is reached there only on a listener bound to that address, as the compute runner is.
  *
  * @module
  */
@@ -144,6 +148,7 @@ export function runArgs({ dir, env, image }) {
   for (const key of ['ENGINE_HANDLE', 'ENGINE_PORT', 'ENGINE_APP_PORT', 'UNIWEBD_FUNCTIONS_URL']) {
     args.push('-e', `${key}=${env[key] ?? ''}`)
   }
+  if (env.UNIWEBD_ENGINE_HOST) args.push('-e', `UNIWEBD_ENGINE_HOST=${env.UNIWEBD_ENGINE_HOST}`)
   if (env.ENGINE_STRIPE_LISTEN_SECRET) args.push('-e', `ENGINE_STRIPE_LISTEN_SECRET=${env.ENGINE_STRIPE_LISTEN_SECRET}`)
   args.push('-v', `${volume}:${DATA_AT}`, '-v', `${dir}:${OUT_AT}`, image)
   return args
