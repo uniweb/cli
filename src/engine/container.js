@@ -182,7 +182,14 @@ export async function runEngine(dir, env, waitReady) {
   if ((await runRelayed('container', runArgs({ dir, env, image }), { cwd: dir })) !== 0) return 'Apple\'s container could not run the engine (above).'
   // Its first start founds it, which compose allows three minutes for.
   if (!(await waitReady(`http://127.0.0.1:${env.ENGINE_PORT}/health/ready`, 180000))) {
-    return `The engine did not answer at http://127.0.0.1:${env.ENGINE_PORT}/health/ready. Its log: container logs ${container}`
+    // ⚠️ Measured 2026-11-30: the engine was ready inside its container, and every connection from
+    // this machine failed (Apple's runtime logged `No route to host`) until Apple's container was
+    // allowed under macOS's Local Network privacy setting and restarted.
+    return (
+      `The engine did not answer at http://127.0.0.1:${env.ENGINE_PORT}/health/ready. Its log: container logs ${container}. ` +
+      "If the log says it is ready, macOS is keeping this machine from reaching it: allow Apple's container in " +
+      'System Settings → Privacy & Security → Local Network, then run `container system stop` and `container system start`.'
+    )
   }
   return null
 }
