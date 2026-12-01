@@ -1029,6 +1029,19 @@ async function main() {
       )
       await exitWhenDrained(2)
     }
+    // ⛔ Never a developer's own engine [Diego, 2026-11-30: "we don't want them to login to that
+    // server because it's confusing and messes up their login to uniweb.app"]. `uniweb dev`
+    // registers the project's data schemas there with the engine's own key (`engine/dev.js`).
+    const { engineAtOrigin } = await import('./engine/on-this-machine.js')
+    const local = engineAtOrigin(apiBase)
+    if (local) {
+      console.error(
+        `\x1b[31m✗\x1b[0m ${apiBase} is the engine ${local.name} on this machine, and the CLI doesn't sign in to it. ` +
+          '`uniweb dev` registers your data schemas there with the engine\'s own key (`uniweb engine register` does it on its own), ' +
+          'and a site is published to Uniweb: uniweb login'
+      )
+      await exitWhenDrained(2)
+    }
     await runRegistryLogin({ apiBase, args: loginArgs })
     return
   }
@@ -1468,10 +1481,10 @@ async function main() {
         log
       })
       if (result.ok) {
-        success(`Its engine runs at ${result.info.api.replace(/\/api$/, '')}, and the CLI works with it.`)
+        success(`Its engine runs at ${result.info.api.replace(/\/api$/, '')}. The CLI stays signed in to Uniweb, where \`uniweb publish\` goes.`)
         if (result.info.admin) log(`  ${colors.dim}Admin App: ${result.info.admin}${colors.reset}`)
         if (result.info.owner?.sign_in) log(`  ${colors.dim}Sign in as its owner: ${result.info.owner.sign_in}${colors.reset}`)
-        log(`  ${colors.dim}\`uniweb dev\` registers its types, sends blueprint.yml, and answers the engine's compute calls on port ${result.devPort}.${colors.reset}`)
+        log(`  ${colors.dim}\`uniweb dev\` registers its data schemas there with the engine's own key, sends blueprint.yml, and answers the engine's compute calls on port ${result.devPort}.${colors.reset}`)
         log(`  ${colors.dim}The engine's own guide, for you or your agent: ${prefix} engine guide${colors.reset}`)
       } else {
         log(`  ${colors.yellow}⚠ ${result.reason}${colors.reset}`)
@@ -1692,8 +1705,9 @@ ${colors.bright}Options:${colors.reset}
 
 ${colors.bright}A solution template${colors.reset} (its site asks for a \`backend\` and has a blueprint.yml)
   gets its own engine on this machine: Docker runs it, from
-  \`~/.uniweb/engines/<name>/\`, the CLI signs in to it, and the site's
-  \`$devBackend\` names it. \`uniweb dev\` then registers the project's types.
+  \`~/.uniweb/engines/<name>/\`, and the site's \`$devBackend\` names it.
+  \`uniweb dev\` then registers the project's data schemas there, with the
+  engine's own key. The CLI stays signed in to Uniweb, where a site is published.
 
 ${colors.bright}In-place mode (\`uniweb create .\`):${colors.reset}
   Pairs with the GitHub-first workflow — clone an empty repo locally
@@ -2296,7 +2310,8 @@ ${colors.cyan}${colors.bright}uniweb engine${colors.reset} ${colors.dim}— The 
 ${colors.bright}Usage:${colors.reset}
   uniweb engine setup [--engine <dir>] [--container docker|apple]
                                          Give this project its engine, and point the project at it
-  uniweb engine status [<name>]          Whether it runs, its addresses, whether the CLI works with it
+  uniweb engine register                 Register the project's data schemas on it, then send blueprint.yml
+  uniweb engine status [<name>]          Whether it runs, and its addresses
   uniweb engine start | stop [<name>]    Start it and wait until it answers; stop it, keeping its data
   uniweb engine reset [<name>] --yes     Wipe it and start over
   uniweb engine guide [<name>]           Print the engine's own guide, for you or your AI agent
@@ -2306,13 +2321,16 @@ ${colors.bright}Usage:${colors.reset}
 ${colors.bright}setup${colors.reset} picks what runs the engine: Apple's container where it runs (macOS 26 and later),
 else Docker, or the one ${colors.bright}--container${colors.reset} names. It takes your handle from the backend you are signed
 in to (Uniweb by default), puts the engine's files in ~/.uniweb/engines/<name>/, loads its
-images, starts it, signs the CLI in to it, and names it in the site's $devBackend. The
-engine keeps what it was set up on.
+images, starts it, and names it in the site's $devBackend. The engine keeps what it was
+set up on. The CLI never signs in to it: it stays signed in to Uniweb, where a site is
+published, and refuses \`uniweb login\` to the engine.
 \`uniweb create\` runs it for a solution template. With ${colors.bright}--engine <dir>${colors.reset}, the files come
 from that folder (a release's compose.yaml, guide and images) instead of being downloaded.
 
-${colors.bright}uniweb dev${colors.reset} then starts the engine if it is stopped, registers the project's types,
-sends blueprint.yml once, and answers the engine's compute calls.
+${colors.bright}uniweb dev${colors.reset} then starts the engine if it is stopped, registers the project's data schemas
+with the engine's own key, again whenever they change, sends blueprint.yml once, and answers
+the engine's compute calls. ${colors.bright}register${colors.reset} does that registration on its own. It is a
+registration, never a publish.
 
 ${colors.bright}reset${colors.reset} deletes the engine's members, entries and settings, so it asks for --yes. Run it
 before going live: the live engine starts from blueprint.yml and the types, not from this one.

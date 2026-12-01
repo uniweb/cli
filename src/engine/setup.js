@@ -15,9 +15,18 @@
  *   4. Its `.env`: its name, the handle, two free ports for it, and the address of the compute
  *      runner `uniweb dev` serves (`UNIWEBD_FUNCTIONS_URL`, on a port of the runner's own).
  *   5. Start it, and wait until it answers.
- *   6. The CLI's one session moves to the engine, signed in as its owner with the token the
- *      engine wrote, in its home org. Going live is `uniweb login` back to Uniweb.
+ *   6. The engine wrote its own key for the CLI (`engine.json`'s `cli_token`), which `uniweb dev`
+ *      registers the project's data schemas with.
  *   7. `site.yml::$devBackend` names the engine's API and records, from `engine.json`.
+ *
+ * ⛔ THE CLI NEVER SIGNS IN TO THE ENGINE [Diego, 2026-11-30: "developers should not login to the
+ * local server. that is not representative of the real workflow. … we don't want them to login to
+ * that server because it's confusing and messes up their login to uniweb.app"]. Its one sign-in
+ * stays on Uniweb, where `uniweb publish` goes: a site runs locally with `pnpm dev`, whose `/_api`
+ * the dev server forwards to the engine, and is published to Uniweb. Registering the project's data
+ * schemas on the engine is a registration, never a publish, and `uniweb dev` makes it with the
+ * engine's own key (`./dev.js`), as `uniweb engine register` does. ⛔ *Until then this step moved
+ * the CLI's sign-in to the engine, so a later `uniweb publish` went to it.*
  *
  * The types and the blueprint are not sent here: they need the project installed, which `uniweb
  * dev` has, and it sends both (`./dev.js`).
@@ -37,13 +46,12 @@ import {
   engineDir,
   engineNameFor,
   freePorts,
-  originOf,
   readEngineFile,
   readEngineInfo,
   startEngine,
   waitReady,
   writeEnv,
-  findEngineFor,
+  engineAtOrigin,
   claimedPorts,
 } from './local.js'
 
@@ -72,7 +80,7 @@ export async function setupEngine({ siteDir, projectName, from = null, container
 
   // 2 · the handle, from the backend the CLI is signed in to
   const origin = loggedInOrigin() || DEFAULT_BACKEND_ORIGIN
-  if (findEngineFor(`${origin}/api`)) {
+  if (engineAtOrigin(origin)) {
     return {
       ok: false,
       reason: `The CLI is signed in to a local engine (${origin}). Sign in to Uniweb first, so the engine is made under your handle: uniweb login --browser`,
@@ -135,12 +143,9 @@ export async function setupEngine({ siteDir, projectName, from = null, container
   if (!info) return { ok: false, reason: `The engine started but wrote no engine.json in ${dir}.` }
   if (info.ready && !(await waitReady(info.ready))) return { ok: false, reason: `The engine did not answer at ${info.ready}.` }
 
-  // 6 · the session moves to the engine
-  const token = readEngineFile(dir, info, 'cli_token')
-  if (!token) return { ok: false, reason: `The engine wrote no CLI token in ${dir}.` }
-  const args = ['--token', token]
-  if (info.home_org) args.push('--org', `@${info.home_org}`)
-  await runRegistryLogin({ apiBase: originOf(info.api), args })
+  // 6 · the engine's own key, which `uniweb dev` registers the project's data schemas with. The
+  // CLI's sign-in stays where it is (above).
+  if (!readEngineFile(dir, info, 'cli_token')) return { ok: false, reason: `The engine wrote no key for the CLI in ${dir}.` }
 
   // 7 · the project points at it
   writeDevBackend(siteDir, info)

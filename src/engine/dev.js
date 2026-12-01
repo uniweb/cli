@@ -15,9 +15,15 @@
  *   - once the dev server listens, it tells the engine the site's address, so the mail it sends
  *     links to the site (`tellEngineSite`).
  *
- * ⛔ IT REGISTERS ONLY WHILE THE CLI WORKS WITH THAT ENGINE. The CLI talks to one backend at a
- * time, and a developer who signed in to Uniweb to publish must never have a half-edited type
- * registered there by `uniweb dev`. Signed in elsewhere, it says so and registers nothing.
+ * ⛔ IT REGISTERS WITH THE ENGINE'S OWN KEY, NEVER THE CLI'S SIGN-IN [Diego, 2026-11-30: "it is
+ * true that they need to register data schemas on that server. and if they change, they have to
+ * register them again. … technically, that is a registration of data schemas to the local server.
+ * but not a publish"]. The CLI stays signed in to Uniweb, where `uniweb publish` goes, and never
+ * signs in to the engine (`./setup.js`). So the registration runs as its own process aimed at the
+ * engine (`UNIWEB_SERVER`) with the key the engine wrote for the CLI (`UNIWEB_TOKEN`, in its home
+ * org), and nothing `uniweb dev` registers can reach the backend the CLI is signed in to.
+ * `uniweb engine register` makes the same registration on its own (`registerOnEngine`). ⛔ *Until
+ * then it registered only while the CLI was signed in to the engine, which `engine setup` did.*
  *
  * What it registered is kept beside the engine (`registered.json`: a digest of each foundation's
  * types, and of the blueprint it sent), so a start with nothing changed registers nothing. `uniweb engine reset` forgets it.
@@ -35,8 +41,6 @@ import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import yaml from 'js-yaml'
 import { resolveFoundationSrcPath } from '@uniweb/build'
-import { loggedInOrigin } from '../utils/config.js'
-import { readRegistryAuth } from '../utils/registry-auth.js'
 import { runRelayed } from '../utils/closed-reader.js'
 import { discoverFoundations } from '../utils/discover.js'
 import { engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
@@ -75,24 +79,86 @@ export async function prepareDevEngine({ sitePath, rootDir }) {
   const runner = readEnv(dir).UNIWEBD_FUNCTIONS_URL
   const port = portOf(runner)
   const host = runnerHostOf(runner)
+  const { foundationDir, extensionDirs } = await registerProject({ sitePath, rootDir, dir, info })
+  return { port, host, foundationDir, extensionDirs, engine: { dir, info }, functionsKey: readEngineFile(dir, info, 'functions_key') }
+}
+
+/**
+ * Register the site's foundations' data schemas on its engine, then send its `blueprint.yml`, each
+ * only when changed since it last did: what `uniweb dev` does as it starts.
+ *
+ * @param {object} p
+ * @param {string} p.sitePath
+ * @param {string} p.rootDir - the workspace
+ * @param {string} p.dir - the engine's folder
+ * @param {object} p.info - its `engine.json`
+ * @returns {Promise<{ foundationDir: string|null, extensionDirs: string[], ready: boolean }>}
+ */
+export async function registerProject({ sitePath, rootDir, dir, info }) {
   const foundationDir = await foundationOf(sitePath, rootDir)
   // The site's workspace extensions are foundations of its too: registered as the primary is, and
   // named beside it in the blueprint, since a blueprint line may name a type or a function of one.
   const extensionDirs = await extensionsOf(sitePath)
-  if (foundationDir) {
-    let ready = true
-    for (const at of [foundationDir, ...extensionDirs]) {
-      const registered = await registerTypes({ foundationDir: at, dir, info })
-      if (registered !== 'registered' && registered !== 'current') ready = false
-    }
-    // ⛔ The blueprint waits for every foundation of the site: it is taken once, so a line naming a
-    // type of one not registered yet would be left out for good.
-    if (ready) await sendBlueprint({ siteDir: sitePath, foundationDir, extensionDirs, dir, info })
-    else if (existsSync(join(sitePath, 'blueprint.yml')) && !readRegistered(dir).blueprint) {
-      note('blueprint.yml waits until every foundation of the site is registered on the engine.')
-    }
+  if (!foundationDir) return { foundationDir, extensionDirs, ready: false }
+  let ready = true
+  for (const at of [foundationDir, ...extensionDirs]) {
+    const registered = await registerTypes({ foundationDir: at, dir, info })
+    if (registered !== 'registered' && registered !== 'current') ready = false
   }
-  return { port, host, foundationDir, extensionDirs, engine: { dir, info }, functionsKey: readEngineFile(dir, info, 'functions_key') }
+  // ⛔ The blueprint waits for every foundation of the site: it is taken once, so a line naming a
+  // type of one not registered yet would be left out for good.
+  if (ready) await sendBlueprint({ siteDir: sitePath, foundationDir, extensionDirs, dir, info })
+  else if (existsSync(join(sitePath, 'blueprint.yml')) && !readRegistered(dir).blueprint) {
+    note('blueprint.yml waits until every foundation of the site is registered on the engine.')
+  }
+  return { foundationDir, extensionDirs, ready }
+}
+
+/**
+ * `uniweb engine register`: the registration `uniweb dev` makes as it starts, on its own — the
+ * project's data schemas, then its `blueprint.yml`, on the engine its `$devBackend` names, started
+ * if it is stopped. A registration, never a publish.
+ *
+ * @param {object} p
+ * @param {string} p.sitePath
+ * @param {string} p.rootDir - the workspace
+ * @returns {Promise<{ engine: string|null, foundationDir: string|null, ready: boolean }>}
+ */
+export async function registerOnEngine({ sitePath, rootDir }) {
+  const address = devBackendAddressOf(sitePath)
+  const found = address ? findEngineFor(address) : null
+  if (!found) return { engine: null, foundationDir: null, ready: false }
+  const { name, dir } = found
+  const problem = containerSystemProblem(containerOf(dir))
+  if (problem) {
+    warn(`The engine ${name} can't start: ${problem}`)
+    return { engine: name, foundationDir: null, ready: false }
+  }
+  if (!engineRunning(dir)) {
+    note(`Starting the engine ${name}…`)
+    if (!(await bringUp(dir))) return { engine: name, foundationDir: null, ready: false }
+  }
+  const info = readEngineInfo(dir) || found.info
+  const { foundationDir, ready } = await registerProject({ sitePath, rootDir, dir, info })
+  return { engine: name, foundationDir, ready }
+}
+
+/**
+ * The environment of the registration's own process: aimed at the engine (`UNIWEB_SERVER`), with
+ * the key it wrote for the CLI (`UNIWEB_TOKEN`), in its home org (`UNIWEB_WORKSPACE`). Whatever the
+ * CLI is signed in to, a process with these talks to the engine alone, and the sign-in is never
+ * touched.
+ *
+ * @param {object} info - the engine's `engine.json`
+ * @param {string} token - its key for the CLI
+ * @param {Record<string, string|undefined>} [base] - the environment it starts from
+ * @returns {Record<string, string|undefined>}
+ */
+export function engineProcessEnv(info, token, base = process.env) {
+  const env = { ...base, UNIWEB_SERVER: originOf(info.api), UNIWEB_TOKEN: token }
+  if (info.home_org) env.UNIWEB_WORKSPACE = `@${info.home_org}`
+  else delete env.UNIWEB_WORKSPACE
+  return env
 }
 
 /**
@@ -114,23 +180,23 @@ export function runnerHostOf(url) {
 }
 
 /**
- * Register the foundation's types on the engine when they changed since it last did, while the
- * CLI works with that engine.
+ * Register the foundation's data schemas on the engine when they changed since it last did, with
+ * the engine's own key (`engineProcessEnv`).
  *
- * @returns {Promise<'current'|'registered'|'refused'|'elsewhere'>}
+ * @returns {Promise<'current'|'registered'|'refused'|'nokey'>}
  */
 export async function registerTypes({ foundationDir, dir, info }) {
-  const on = loggedInOrigin()
-  if (on !== originOf(info.api)) {
-    note(`The CLI works with ${on || 'no backend'}, not this engine, so its types are not registered. To work with it: uniweb engine setup`)
-    return 'elsewhere'
-  }
   const digest = typesDigest(foundationDir)
   const held = readRegistered(dir)
   if (held[foundationDir] === digest) return 'current'
+  const token = readEngineFile(dir, info, 'cli_token')
+  if (!token) {
+    warn(`The engine in ${dir} holds no key for the CLI, so the project's data schemas are not registered on it. Start it over: uniweb engine reset --yes`)
+    return 'nokey'
+  }
 
-  note(held[foundationDir] ? 'The types changed: registering them on the engine…' : 'Registering the project\'s types on the engine…')
-  const code = await runRelayed(process.execPath, [CLI, 'register', '--schema-only'], { cwd: foundationDir })
+  note(held[foundationDir] ? 'The data schemas changed: registering them on the engine…' : 'Registering the project\'s data schemas on the engine…')
+  const code = await runRelayed(process.execPath, [CLI, 'register', '--schema-only'], { cwd: foundationDir, env: engineProcessEnv(info, token) })
   if (code === 0) {
     writeRegistered(dir, { ...held, [foundationDir]: digest })
     return 'registered'
@@ -204,7 +270,11 @@ export async function sendBlueprint({ siteDir, foundationDir, extensionDirs = []
   }
 
   const origin = originOf(info.api)
-  const token = (await readRegistryAuth(origin))?.token
+  const token = readEngineFile(dir, info, 'cli_token')
+  if (!token) {
+    warn(`blueprint.yml was not sent: the engine in ${dir} holds no key for the CLI. Start it over: uniweb engine reset --yes`)
+    return 'failed'
+  }
   let res
   try {
     res = await fetch(`${origin}/dev/backend/blueprint`, {

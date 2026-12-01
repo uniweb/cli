@@ -1,12 +1,15 @@
 /**
- * `uniweb engine setup | start | stop | status | reset` — the engine on this machine, for the
- * project you are in (`./local.js` has where it lives and how a project finds it).
+ * `uniweb engine setup | register | start | stop | status | reset` — the engine on this machine,
+ * for the project you are in (`./local.js` has where it lives and how a project finds it).
  *
  *   setup [--engine <dir>] [--container docker|apple]
  *                            give the project its engine and point it there (`./setup.js`); it
  *                            runs on Apple's `container` where that runs, else Docker
+ *   register                 register the project's data schemas on it, then send its
+ *                            `blueprint.yml`, with the engine's own key: what `uniweb dev` does as
+ *                            it starts (`./dev.js`). A registration, never a publish
  *   start | stop [<name>]    start it and wait until it answers; stop it, keeping its data
- *   status [<name>]          running or not, its addresses, and whether the CLI works with it
+ *   status [<name>]          running or not, and its addresses
  *   guide [<name>]           print the engine's own guide (its AGENTS.md): what the backend
  *                            is, and the bar a solution meets. Read it from here, not copied
  *                            into the project, so it is the running engine's
@@ -26,7 +29,6 @@ import yaml from 'js-yaml'
 import { findWorkspaceRoot } from '../utils/workspace.js'
 import { workspacePackages } from '../utils/workspace-patterns.js'
 import { loggedInOrigin } from '../utils/config.js'
-import { runRegistryLogin } from '../utils/registry-auth.js'
 import { setupEngine } from './setup.js'
 import {
   engineDir,
@@ -34,7 +36,6 @@ import {
   engineRunning,
   findEngineFor,
   originOf,
-  readEngineFile,
   readEngineInfo,
   containerLabel,
   containerOf,
@@ -53,7 +54,7 @@ const say = {
   dim: (m) => console.log(`  ${c.dim}${m}${c.reset}`),
 }
 
-export const ENGINE_VERBS = ['setup', 'start', 'stop', 'status', 'reset', 'guide']
+export const ENGINE_VERBS = ['setup', 'register', 'start', 'stop', 'status', 'reset', 'guide']
 
 /**
  * @param {string} sub
@@ -83,6 +84,28 @@ export async function engineVerb(sub, rest) {
       return { exitCode: 1 }
     }
     printReady(result)
+    return { exitCode: 0 }
+  }
+
+  if (sub === 'register') {
+    const site = await projectSite()
+    if (!site) {
+      say.err('Run this from a project: a folder with a site.yml, or a workspace holding one.')
+      return { exitCode: 2 }
+    }
+    // Loaded here, inside a project: registering reads its foundations, which needs @uniweb/build.
+    const { registerOnEngine } = await import('./dev.js')
+    const result = await registerOnEngine({ sitePath: site.dir, rootDir: findWorkspaceRoot(site.dir) || site.dir })
+    if (!result.engine) {
+      say.err('This project has no engine on this machine. Give it one: uniweb engine setup')
+      return { exitCode: 2 }
+    }
+    if (!result.foundationDir) {
+      say.err(`The site has no foundation to register on ${result.engine}.`)
+      return { exitCode: 1 }
+    }
+    if (!result.ready) return { exitCode: 1 }
+    say.ok(`The project's data schemas are registered on ${result.engine}.`)
     return { exitCode: 0 }
   }
 
@@ -119,8 +142,8 @@ export async function engineVerb(sub, rest) {
       if (info.admin) say.dim(`admin    ${info.admin}`)
       if (info.owner?.sign_in) say.dim(`sign in  ${info.owner.sign_in}`)
       if (info.home_org) say.dim(`org      @${info.home_org}`)
-      const on = loggedInOrigin() === originOf(info.api)
-      say.dim(on ? 'The CLI works with this engine.' : `The CLI works with ${loggedInOrigin() || 'no backend'}, not this engine.`)
+      // The CLI never signs in to it; one an earlier `uniweb engine setup` signed in is said.
+      if (loggedInOrigin() === originOf(info.api)) say.err('The CLI is signed in to this engine, as an earlier `uniweb engine setup` left it. Sign in to Uniweb, where `uniweb publish` goes: uniweb login')
     }
     return { exitCode: 0 }
   }
@@ -154,10 +177,7 @@ export async function engineVerb(sub, rest) {
     // What `uniweb dev` registered went with the data (`./dev.js`).
     rmSync(join(dir, 'registered.json'), { force: true })
     if (!(await bringUp(dir))) return { exitCode: 1 }
-    const info = readEngineInfo(dir)
-    // Its token is new, and the session the CLI held on it went with the data.
-    if (info && loggedInOrigin() === originOf(info.api)) await signIn(dir, info)
-    say.ok(`${name} starts over. \`uniweb dev\` registers the project's types again.`)
+    say.ok(`${name} starts over. \`uniweb dev\` registers the project's data schemas again.`)
     return { exitCode: 0 }
   }
 
@@ -175,25 +195,15 @@ export async function bringUp(dir) {
   return true
 }
 
-/** Sign the CLI in to an engine as its owner, with the token it wrote, in its home org. */
-export async function signIn(dir, info) {
-  const token = readEngineFile(dir, info, 'cli_token')
-  if (!token) return false
-  const args = ['--token', token]
-  if (info.home_org) args.push('--org', `@${info.home_org}`)
-  await runRegistryLogin({ apiBase: originOf(info.api), args })
-  return true
-}
-
 function printReady({ dir, info, devPort }) {
-  say.ok(`The engine is running, and the CLI works with it (${originOf(info.api)}).`)
+  say.ok(`The engine is running (${originOf(info.api)}).`)
   printAddresses(info)
   say.dim(`Its files: ${dir}`)
   say.dim(`uniweb dev answers the engine's compute calls on port ${devPort}.`)
   console.log('')
-  say.dim('`uniweb dev` registers the project\'s types on it, then sends blueprint.yml, how it begins.')
+  say.dim('`uniweb dev` registers the project\'s data schemas on it with its own key, then sends blueprint.yml, how it begins (`uniweb engine register` does both on its own).')
   say.dim('The engine\'s own guide, for you or your agent: uniweb engine guide')
-  say.dim('Going live: uniweb login (back to Uniweb), then uniweb publish.')
+  say.dim('Going live: uniweb publish, to Uniweb, where the CLI stays signed in.')
 }
 
 function printAddresses(info) {

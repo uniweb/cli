@@ -30,6 +30,7 @@
  */
 
 import { getRegistryApiBaseUrl, loginCommand } from '../utils/config.js'
+import { engineAtOrigin } from '../engine/on-this-machine.js'
 import {
   ensureRegistryAuth,
   fetchMe,
@@ -67,10 +68,29 @@ import { uploadSiteAssets } from '../utils/asset-upload.js'
  * in) and `forget` (which backend's records to remove). `logout` needs none: there is
  * one session.
  *
+ * ⛔ **Never a developer's own engine through the login** [Diego, 2026-11-30: "developers should
+ * not login to the local server"]. The CLI never signs in to an engine `uniweb engine setup` made
+ * (`index.js` refuses the login), so one the session names was left by an earlier `engine setup`,
+ * and a command following it would publish to the engine. It stops, naming the login that puts the
+ * CLI back on Uniweb. A process aimed at the engine with UNIWEB_SERVER is let through: that is how
+ * `uniweb dev` registers the project's data schemas there, with the engine's own key.
+ *
  * @returns {string} a bare origin with no trailing slash
+ * @throws {Error} when the login names an engine on this machine
  */
 export function resolveBackendOrigin() {
-  return getRegistryApiBaseUrl()
+  const origin = getRegistryApiBaseUrl()
+  if (!process.env.UNIWEB_SERVER) {
+    const local = engineAtOrigin(origin)
+    if (local) {
+      throw new Error(
+        `The CLI is signed in to ${origin}, the engine ${local.name} on this machine, as an earlier \`uniweb engine setup\` left it. ` +
+          'A site runs against it with `uniweb dev`, which registers your data schemas there itself, and is published to Uniweb. ' +
+          'Sign in to Uniweb: uniweb login'
+      )
+    }
+  }
+  return origin
 }
 
 /**

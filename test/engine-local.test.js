@@ -8,9 +8,11 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 /** A HOME of its own for each test, so the engines folder is the test's. */
 function home() {
@@ -148,7 +150,7 @@ test('⭐ what `uniweb dev` registers changes with the types, main.js and a meta
   assert.notEqual(typesDigest(dir), second)
 })
 
-test('⭐ `uniweb dev` sends blueprint.yml once, named in full, and an edit after it was taken is only said', async () => {
+test('⭐ `uniweb dev` sends blueprint.yml once, named in full, with the engine\'s own key, and an edit after it was taken is only said', async () => {
   const h = home()
   const { createServer } = await import('node:http')
   const asked = []
@@ -166,8 +168,9 @@ test('⭐ `uniweb dev` sends blueprint.yml once, named in full, and an edit afte
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
   const origin = `http://127.0.0.1:${server.address().port}`
   try {
-    const { writeRegistryAuth } = await import('../src/utils/registry-auth.js')
-    await writeRegistryAuth({ origin, token: 'TKN' })
+    // The CLI is signed in to Uniweb, and stays so: the engine is told with its own key.
+    const { writeRegistryAuth, readRegistryAuth } = await import('../src/utils/registry-auth.js')
+    await writeRegistryAuth({ origin: 'https://uniweb.app', token: 'UNIWEB-SESSION' })
     const { sendBlueprint } = await import('../src/engine/dev.js')
     const project = mkdtempSync(join(tmpdir(), 'uw-engine-bp-'))
     mkdirSync(join(project, 'site'))
@@ -178,7 +181,8 @@ test('⭐ `uniweb dev` sends blueprint.yml once, named in full, and an edit afte
     mkdirSync(join(project, 'src', 'schemas'))
     writeFileSync(join(project, 'src', 'schemas', 'track.yml'), 'name: track\nsections:\n  identity:\n    fields:\n      name: { type: string }\n')
     const dir = engine('conf')
-    const args = { siteDir: join(project, 'site'), foundationDir: join(project, 'src'), dir, info: { api: `${origin}/api` } }
+    writeFileSync(join(dir, 'cli-token'), 'TKN\n')
+    const args = { siteDir: join(project, 'site'), foundationDir: join(project, 'src'), dir, info: { api: `${origin}/api`, cli_token: 'cli-token' } }
 
     // A workspace extension of the site, registered beside it, is named after the primary.
     mkdirSync(join(project, 'fx'))
@@ -187,6 +191,7 @@ test('⭐ `uniweb dev` sends blueprint.yml once, named in full, and an edit afte
     assert.equal(await sendBlueprint({ ...args, extensionDirs: [join(project, 'fx')] }), 'sent')
     assert.equal(asked[0].url, '/dev/backend/blueprint')
     assert.equal(asked[0].auth, 'Bearer TKN')
+    assert.equal((await readRegistryAuth('https://uniweb.app'))?.token, 'UNIWEB-SESSION')
     assert.deepEqual(asked[0].body.foundations, ['@jane/conference@0.3.0', '@jane/fx@0.1.0'])
     assert.deepEqual(Object.keys(asked[0].body.blueprint.access), ['@jane/track'])
 
@@ -222,8 +227,6 @@ test('⭐ `uniweb dev` holds blueprint.yml back while the engine would leave a l
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
   const origin = `http://127.0.0.1:${server.address().port}`
   try {
-    const { writeRegistryAuth } = await import('../src/utils/registry-auth.js')
-    await writeRegistryAuth({ origin, token: 'TKN' })
     const { sendBlueprint } = await import('../src/engine/dev.js')
     const project = mkdtempSync(join(tmpdir(), 'uw-engine-bp-wait-'))
     mkdirSync(join(project, 'site'))
@@ -232,7 +235,8 @@ test('⭐ `uniweb dev` holds blueprint.yml back while the engine would leave a l
     writeFileSync(join(project, 'src', 'package.json'), JSON.stringify({ name: 'src', version: '0.1.0', main: './_entry.generated.js' }))
     writeFileSync(join(project, 'src', 'main.js'), "export default { name: '@jane/club' }\n")
     const dir = engine('club')
-    const args = { siteDir: join(project, 'site'), foundationDir: join(project, 'src'), dir, info: { api: `${origin}/api` } }
+    writeFileSync(join(dir, 'cli-token'), 'TKN\n')
+    const args = { siteDir: join(project, 'site'), foundationDir: join(project, 'src'), dir, info: { api: `${origin}/api`, cli_token: 'cli-token' } }
 
     // No section reads the catalog yet: the engine would leave the line out for good, so it waits.
     assert.equal(await sendBlueprint(args), 'waiting')
@@ -423,4 +427,92 @@ describe('the engine on Apple’s container', async () => {
 test('a port fetch refuses is never picked, so an engine on it is never unreachable', async () => {
   assert.equal(await local.freePorts(4190, 1), 4191)
   assert.equal(await local.freePorts(4189, 2, new Set()) !== 4189, true, '4189 and 4190 together: 4190 is refused')
+})
+
+describe('the CLI never signs in to the engine [Diego, 2026-11-30]', () => {
+  test('⭐ the registration runs as its own process: aimed at the engine, with its key, in its home org', async () => {
+    const { engineProcessEnv } = await import('../src/engine/dev.js')
+    const base = { PATH: '/bin', UNIWEB_SERVER: 'https://uniweb.app', UNIWEB_WORKSPACE: '@mine' }
+    const env = engineProcessEnv({ api: 'http://127.0.0.1:7001/api', home_org: 'jane' }, 'KEY', base)
+    assert.equal(env.UNIWEB_SERVER, 'http://127.0.0.1:7001')
+    assert.equal(env.UNIWEB_TOKEN, 'KEY')
+    assert.equal(env.UNIWEB_WORKSPACE, '@jane')
+    assert.equal(env.PATH, '/bin')
+    assert.equal(base.UNIWEB_SERVER, 'https://uniweb.app', 'the parent\'s own environment is left as it was')
+    // An engine with no home org: the developer's own workspace is not carried to it.
+    assert.equal('UNIWEB_WORKSPACE' in engineProcessEnv({ api: 'http://127.0.0.1:7001/api' }, 'KEY', base), false)
+  })
+
+  test('⛔ with no key from the engine, nothing is registered', async () => {
+    const h = home()
+    try {
+      const { registerTypes } = await import('../src/engine/dev.js')
+      const dir = engine('nokey')
+      const foundation = mkdtempSync(join(tmpdir(), 'uw-engine-nokey-'))
+      writeFileSync(join(foundation, 'package.json'), JSON.stringify({ name: 'src', version: '0.1.0' }))
+      writeFileSync(join(foundation, 'main.js'), "export default { name: '@jane/club' }\n")
+      assert.equal(await registerTypes({ foundationDir: foundation, dir, info: { api: 'http://127.0.0.1:1/api' } }), 'nokey')
+      assert.equal(existsSync(join(dir, 'registered.json')), false)
+    } finally {
+      h.restore()
+    }
+  })
+
+  test('an engine on this machine is known by its origin, whatever the path', () => {
+    const h = home()
+    try {
+      engine('club', { info: { api: 'http://127.0.0.1:7001/api' } })
+      assert.equal(local.engineAtOrigin('http://127.0.0.1:7001')?.name, 'club')
+      assert.equal(local.engineAtOrigin('http://127.0.0.1:7001/dev/x')?.name, 'club')
+      assert.equal(local.engineAtOrigin('http://127.0.0.1:7002'), null)
+      assert.equal(local.engineAtOrigin('https://uniweb.app'), null)
+      assert.equal(local.engineAtOrigin(null), null)
+    } finally {
+      h.restore()
+    }
+  })
+
+  test('⛔ a sign-in an earlier setup left on an engine stops a backend command, naming the login; a process aimed at it goes through', async () => {
+    const h = home()
+    const saved = process.env.UNIWEB_SERVER
+    delete process.env.UNIWEB_SERVER
+    try {
+      engine('club', { info: { api: 'http://127.0.0.1:7001/api' } })
+      const { writeRegistryAuth } = await import('../src/utils/registry-auth.js')
+      const { resolveBackendOrigin } = await import('../src/backend/client.js')
+      await writeRegistryAuth({ origin: 'http://127.0.0.1:7001', token: 'LEFT-BY-SETUP' })
+      assert.throws(() => resolveBackendOrigin(), /signed in to http:\/\/127\.0\.0\.1:7001, the engine club on this machine.*Sign in to Uniweb: uniweb login/s)
+      // How `uniweb dev` registers there: its own process, aimed with UNIWEB_SERVER.
+      process.env.UNIWEB_SERVER = 'http://127.0.0.1:7001'
+      assert.equal(resolveBackendOrigin(), 'http://127.0.0.1:7001')
+      delete process.env.UNIWEB_SERVER
+      // CONTROL: signed in to Uniweb, a command goes there.
+      await writeRegistryAuth({ origin: 'https://uniweb.app', token: 'UNIWEB' })
+      assert.equal(resolveBackendOrigin(), 'https://uniweb.app')
+    } finally {
+      if (saved === undefined) delete process.env.UNIWEB_SERVER
+      else process.env.UNIWEB_SERVER = saved
+      h.restore()
+    }
+  })
+
+  test('⛔ `uniweb login` refuses an engine on this machine, and signs in to nothing', () => {
+    const h = home()
+    try {
+      engine('club', { info: { api: 'http://127.0.0.1:7001/api' } })
+      const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'index.js')
+      const { UNIWEB_SERVER: _s, UNIWEB_TOKEN: _t, ...env } = process.env
+      const r = spawnSync(process.execPath, [CLI, 'login', '--server', 'http://127.0.0.1:7001', '--non-interactive'], {
+        cwd: h.dir,
+        encoding: 'utf8',
+        env: { ...env, HOME: h.dir, CI: '1', NO_COLOR: '1' },
+        timeout: 60_000,
+      })
+      assert.equal(r.status, 2, r.stdout + r.stderr)
+      assert.match(r.stderr, /is the engine club on this machine, and the CLI doesn't sign in to it/)
+      assert.equal(existsSync(join(h.dir, '.uniweb', 'registry-auth.json')), false)
+    } finally {
+      h.restore()
+    }
+  })
 })

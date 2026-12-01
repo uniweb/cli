@@ -29,9 +29,11 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
-import { getAuthDir } from '../utils/registry-auth.js'
+import { enginesDir, engineDir, readEngineInfo, originOf } from './on-this-machine.js'
 import { runRelayed } from '../utils/closed-reader.js'
 import { containerProblem, containerRunning, gatewayAddress, loadArchive, runEngine, stopContainer, wipeContainer } from './container.js'
+
+export { enginesDir, engineDir, readEngineInfo, originOf, engineAtOrigin } from './on-this-machine.js'
 
 /**
  * What runs an engine's container: Docker, with compose, or Apple's `container`. Never "runtime",
@@ -82,16 +84,6 @@ export function hostFor(system) {
 /** A container system as a person names it. */
 export function containerLabel(system) {
   return system === 'apple' ? "Apple's container" : 'Docker'
-}
-
-/** Where every engine on this machine lives. */
-export function enginesDir() {
-  return join(getAuthDir(), 'engines')
-}
-
-/** An engine's folder, by name. */
-export function engineDir(name) {
-  return join(enginesDir(), name)
 }
 
 /** A name for a project's engine: lowercase letters, digits and dashes, as a compose project takes. */
@@ -164,21 +156,6 @@ export function writeEnv(dir, values) {
   while (out.length && out[out.length - 1] === '') out.pop()
   for (const [k, v] of pending) out.push(`${k}=${v}`)
   writeFileSync(file, out.join('\n') + '\n')
-}
-
-/**
- * What the engine says about itself (`engine.json`), or null before its first start.
- *
- * @param {string} dir
- * @returns {{ api: string, records?: string, admin?: string, ready?: string, home_org?: string, owner?: { username?: string, sign_in?: string }, cli_token?: string, functions_key?: string }|null}
- */
-export function readEngineInfo(dir) {
-  try {
-    const info = JSON.parse(readFileSync(join(dir, 'engine.json'), 'utf8'))
-    return info && typeof info.api === 'string' ? info : null
-  } catch {
-    return null
-  }
 }
 
 /**
@@ -400,15 +377,6 @@ function bindable(port, host) {
     server.once('error', () => resolve(false))
     server.listen(port, host, () => server.close(() => resolve(true)))
   })
-}
-
-/** The origin of an address, or null. */
-export function originOf(url) {
-  try {
-    return new URL(url).origin
-  } catch {
-    return null
-  }
 }
 
 function normalizeUrl(url) {
