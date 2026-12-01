@@ -324,7 +324,9 @@ export async function dev(args = []) {
     // whatever port it takes.
     if (devEngine.port) env = { ...env, UNIWEB_FUNCTIONS_PORT: String(devEngine.port) }
     if (devEngine.host) env = { ...env, UNIWEB_FUNCTIONS_HOST: devEngine.host }
-    if (devEngine.functionsKey) env = { ...env, UNIWEB_FUNCTIONS_KEY: devEngine.functionsKey }
+    // The engine's functions key, by its file: the runner reads it at each call, so the key a reset
+    // writes is taken at once (`@uniweb/build`'s `FUNCTIONS_KEY_FILE_ENV`).
+    if (devEngine.functionsKeyFile) env = { ...env, UNIWEB_FUNCTIONS_KEY_FILE: devEngine.functionsKeyFile }
   }
   // That port or none: the dev server refuses to move past it (`dev-server.js`).
   if (wanted.port !== null) env = { ...env, [DEV_PORT_ENV]: String(wanted.port) }

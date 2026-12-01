@@ -43,7 +43,7 @@ import yaml from 'js-yaml'
 import { resolveFoundationSrcPath } from '@uniweb/build'
 import { runRelayed } from '../utils/closed-reader.js'
 import { discoverFoundations } from '../utils/discover.js'
-import { engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
+import { engineFilePath, engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
 import { bringUp, devBackendAddressOf } from './verbs.js'
 
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url))
@@ -59,7 +59,7 @@ const warn = (m) => console.error(`${c.yellow}⚠${c.reset} ${m}`)
  * @param {object} p
  * @param {string} p.sitePath
  * @param {string} p.rootDir - the workspace
- * @returns {Promise<{ port: number|null, foundationDir: string|null, engine: { dir: string, info: object }|null, functionsKey?: string|null }>}
+ * @returns {Promise<{ port: number|null, foundationDir: string|null, engine: { dir: string, info: object }|null, functionsKeyFile?: string|null }>}
  */
 export async function prepareDevEngine({ sitePath, rootDir }) {
   const address = devBackendAddressOf(sitePath)
@@ -80,7 +80,8 @@ export async function prepareDevEngine({ sitePath, rootDir }) {
   const port = portOf(runner)
   const host = runnerHostOf(runner)
   const { foundationDir, extensionDirs } = await registerProject({ sitePath, rootDir, dir, info })
-  return { port, host, foundationDir, extensionDirs, engine: { dir, info }, functionsKey: readEngineFile(dir, info, 'functions_key') }
+  // The functions key's FILE, which the compute runner reads at each call: a reset writes a new key.
+  return { port, host, foundationDir, extensionDirs, engine: { dir, info }, functionsKeyFile: engineFilePath(dir, info, 'functions_key') }
 }
 
 /**

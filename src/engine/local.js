@@ -163,13 +163,24 @@ export function writeEnv(dir, values) {
  * content trimmed — or null.
  */
 export function readEngineFile(dir, info, key) {
-  const name = info?.[key]
-  if (typeof name !== 'string' || !name || name.includes('/') || name.includes('..')) return null
+  const at = engineFilePath(dir, info, key)
+  if (!at) return null
   try {
-    return readFileSync(join(dir, name), 'utf8').trim() || null
+    return readFileSync(at, 'utf8').trim() || null
   } catch {
     return null
   }
+}
+
+/**
+ * Where a file the engine names beside `engine.json` is, when the name stays inside its folder —
+ * or null. For a reader that must see the file as it is at each use, as the compute runner reads
+ * the functions key, which a reset replaces.
+ */
+export function engineFilePath(dir, info, key) {
+  const name = info?.[key]
+  if (typeof name !== 'string' || !name || name.includes('/') || name.includes('..')) return null
+  return join(dir, name)
 }
 
 /**

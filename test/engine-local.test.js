@@ -82,6 +82,17 @@ test('a file the engine names beside engine.json is read; a name that leaves the
   }
 })
 
+test('a file the engine names is found by its path for a reader that reads it at each use; a name that leaves the folder is not', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'uw-engine-path-'))
+  try {
+    assert.equal(local.engineFilePath(dir, { functions_key: 'functions-key' }, 'functions_key'), join(dir, 'functions-key'))
+    assert.equal(local.engineFilePath(dir, { functions_key: '../x' }, 'functions_key'), null)
+    assert.equal(local.engineFilePath(dir, {}, 'functions_key'), null)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('an engine’s name is a compose project’s: lowercase letters, digits and dashes', () => {
   assert.equal(local.engineNameFor('My Club!'), 'my-club')
   assert.equal(local.engineNameFor('012-conference'), '012-conference')
