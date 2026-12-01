@@ -68,9 +68,6 @@ export async function makeCheckIn(dir, client) {
   if (res.status === 403 && body?.reason === 'engine_licence_not_accepted') {
     return { refused: body.detail || "Accept the engine's licence first.", accept: body.accept_url }
   }
-  if (res.status === 403 && body?.reason === 'engine_not_invited') {
-    return { refused: body.detail || 'Your account has no access to the engine yet.' }
-  }
   return { refused: `${client.origin} refused the engine's check-in: HTTP ${res.status}${body?.detail ? `, ${body.detail}` : ''}` }
 }
 

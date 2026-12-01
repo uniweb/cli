@@ -20,8 +20,8 @@
  * ⛔ A path that leaves <dir> (absolute, or with a `..` segment) is refused before anything
  * is written, and a file that doesn't match its size and SHA-256 is never kept.
  *
- * A refusal is shown as the backend sent it: not invited yet, or a licence to accept first,
- * with the address to accept it at.
+ * A refusal is shown as the backend sent it: a licence to accept first, with the address to
+ * accept it at, or any other refusal with its detail.
  *
  * Auth: the session of the backend you are logged in to (`uniweb login`) / UNIWEB_TOKEN.
  */
@@ -117,8 +117,6 @@ async function askForListing(client) {
   if (res.status === 403 && body?.reason === 'engine_licence_not_accepted') {
     say.err(body.detail || 'Accept the engine\'s licence first.')
     if (body.accept_url) console.error(`  Accept it here, then run this command again: ${body.accept_url}`)
-  } else if (res.status === 403 && body?.reason === 'engine_not_invited') {
-    say.err(body.detail || 'Your account has no access to the engine yet.')
   } else if (res.status === 401) {
     say.err(`Your session on ${client.origin} is not accepted — sign in again: uniweb login`)
   } else if (res.status === 404) {

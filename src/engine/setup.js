@@ -113,7 +113,7 @@ export async function setupEngine({ siteDir, projectName, from = null, container
   }
 
   // 3 · its check-in, then its files. The check-in first, from the backend the handle came from: a
-  // refusal (no access yet, a licence to accept) stops here, before anything is downloaded.
+  // refusal (a licence to accept, a session not accepted) stops here, before anything is downloaded.
   const name = freeName(engineNameFor(projectName))
   const dir = engineDir(name)
   mkdirSync(dir, { recursive: true })

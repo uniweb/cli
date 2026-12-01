@@ -59,7 +59,7 @@ test('⚖️ a backend that offers no engine (404) gives none, and setup goes on
 test('⛔ a refusal is shown as the backend sent it, and writes nothing', async () => {
   const cases = [
     [403, { reason: 'engine_licence_not_accepted', detail: 'Accept the licence first.', accept_url: 'https://backend.example/engine' }, { refused: 'Accept the licence first.', accept: 'https://backend.example/engine' }],
-    [403, { reason: 'engine_not_invited', detail: 'Your account has no access yet.' }, { refused: 'Your account has no access yet.' }],
+    [403, { reason: 'engine_elsewhere', detail: 'Not offered to this account.' }, { refused: "https://backend.example refused the engine's check-in: HTTP 403, Not offered to this account." }],
   ]
   for (const [status, body, expected] of cases) {
     await withFolder(async (dir) => {
@@ -103,7 +103,7 @@ test('⛔ an engine that serves nothing says why, as it sent it, and what to do'
     assert.match(s.refusal.at(-1), /uniweb engine setup \(this one's data stays in its folder\)$/, reason)
   }
   // A reason the CLI has no step for is shown as sent, alone.
-  assert.deepEqual(engineStanding({ refused: { reason: 'engine_not_invited', detail: 'No access yet.' } }, 'club').refusal, [
-    'The engine club serves nothing: No access yet. (engine_not_invited)',
+  assert.deepEqual(engineStanding({ refused: { reason: 'engine_suspended', detail: 'Suspended for now.' } }, 'club').refusal, [
+    'The engine club serves nothing: Suspended for now. (engine_suspended)',
   ])
 })

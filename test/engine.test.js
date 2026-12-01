@@ -3,8 +3,8 @@
  * logged in to, written and never run.
  *
  * The backend's half: `GET /dev/engine?arch=` answers `{ version, files: [{ path, size, sha256,
- * url }] }`, or `403` with `reason` (`engine_not_invited`, `engine_licence_not_accepted` with
- * `accept_url`), or `404` where no engine is offered. Each `url` answers a range with `206`. These
+ * url }] }`, or `403` with `reason` (`engine_licence_not_accepted`, with `accept_url`), or `404` where no
+ * engine is offered. Each `url` answers a range with `206`. These
  * tests answer as the backend says it does and check what the CLI writes, keeps and says.
  */
 
@@ -157,10 +157,10 @@ test('a licence not yet accepted is shown as sent, with where to accept it', asy
   assert.ok(!existsSync(join(dir, 'eng')))
 })
 
-test('an account not invited yet is told so; a backend with no engine says it offers none', async () => {
-  let r = await run(['get'], engineBackend({ refuse: () => Response.json({ reason: 'engine_not_invited', detail: 'Your account has not been invited to the engine yet.' }, { status: 403 }) }))
+test('any other refusal is shown with its detail; a backend with no engine says it offers none', async () => {
+  let r = await run(['get'], engineBackend({ refuse: () => Response.json({ reason: 'engine_elsewhere', detail: 'Not offered to this account.' }, { status: 403 }) }))
   assert.equal(r.exitCode, 1)
-  assert.match(r.output, /not been invited/)
+  assert.match(r.output, /The backend refused: HTTP 403 — Not offered to this account\./)
   r = await run(['get'], engineBackend({ refuse: () => new Response('', { status: 404 }) }))
   assert.equal(r.exitCode, 1)
   assert.match(r.output, /offers no engine/)
