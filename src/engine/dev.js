@@ -45,6 +45,7 @@ import { runRelayed } from '../utils/closed-reader.js'
 import { discoverFoundations } from '../utils/discover.js'
 import { engineFilePath, engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
 import { bringUp, devBackendAddressOf } from './verbs.js'
+import { raiseEngineFloor } from './floor.js'
 
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url))
 const REGISTERED = 'registered.json'
@@ -187,6 +188,13 @@ export function runnerHostOf(url) {
  * @returns {Promise<'current'|'registered'|'refused'|'nokey'>}
  */
 export async function registerTypes({ foundationDir, dir, info }) {
+  // The floor rises to this engine's release first, so what registers carries it, and a later
+  // publish states what the code was tested against (`./floor.js`). Before the digest, so a newer
+  // engine raises it even when no data schema changed.
+  const raised = raiseEngineFloor(foundationDir, info)
+  if (raised) {
+    note(`The foundation's engine floor is now ${raised.floor}${raised.from ? `, up from ${raised.from}` : ''}: package.json's \`uniweb.engine\`, the engine release it was tested against.`)
+  }
   const digest = typesDigest(foundationDir)
   const held = readRegistered(dir)
   if (held[foundationDir] === digest) return 'current'
