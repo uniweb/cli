@@ -530,3 +530,28 @@ describe('the CLI never signs in to the engine [Diego, 2026-11-30]', () => {
     }
   })
 })
+
+test('⭐ the site\'s foundation is the one site.yml names, by the shared rule: never the workspace\'s first', async () => {
+  const { foundationOf } = await import('../src/engine/dev.js')
+  const ws = mkdtempSync(join(tmpdir(), 'uw-foundation-of-'))
+  try {
+    // `courses` comes first in the workspace; the site names `@acme/academic`, as the solutions repo's sites do.
+    for (const [dir, name] of [['courses', '@acme/courses'], ['academic', '@acme/academic']]) {
+      mkdirSync(join(ws, dir), { recursive: true })
+      writeFileSync(join(ws, dir, 'package.json'), JSON.stringify({ name, version: '0.1.0' }))
+    }
+    const site = join(ws, 'site')
+    mkdirSync(site, { recursive: true })
+    writeFileSync(join(site, 'package.json'), JSON.stringify({ name: 'site', dependencies: { '@acme/academic': 'file:../academic' } }))
+    writeFileSync(join(site, 'site.yml'), "foundation: '@acme/academic'\n")
+    assert.equal(foundationOf(site), join(ws, 'academic'))
+
+    // A foundation that isn't on this machine, or that loads by URL, registers nothing: no guess.
+    writeFileSync(join(site, 'site.yml'), "foundation: '@acme/nowhere'\n")
+    assert.equal(foundationOf(site), null)
+    writeFileSync(join(site, 'site.yml'), 'foundation: https://cdn.example/foundation.js\n')
+    assert.equal(foundationOf(site), null)
+  } finally {
+    rmSync(ws, { recursive: true, force: true })
+  }
+})

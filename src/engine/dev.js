@@ -40,9 +40,8 @@ import { existsSync, readdirSync, readFileSync, statSync, watch, writeFileSync }
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import yaml from 'js-yaml'
-import { resolveFoundationSrcPath } from '@uniweb/build'
+import { detectFoundationType, resolveFoundationSrcPath } from '@uniweb/build'
 import { runRelayed } from '../utils/closed-reader.js'
-import { discoverFoundations } from '../utils/discover.js'
 import { engineFilePath, engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
 import { bringUp, devBackendAddressOf } from './verbs.js'
 import { raiseEngineFloor } from './floor.js'
@@ -98,7 +97,7 @@ export async function prepareDevEngine({ sitePath, rootDir }) {
  * @returns {Promise<{ foundationDir: string|null, extensionDirs: string[], ready: boolean }>}
  */
 export async function registerProject({ sitePath, rootDir, dir, info }) {
-  const foundationDir = await foundationOf(sitePath, rootDir)
+  const foundationDir = foundationOf(sitePath)
   // The site's workspace extensions are foundations of its too: registered as the primary is, and
   // named beside it in the blueprint, since a blueprint line may name a type or a function of one.
   const extensionDirs = await extensionsOf(sitePath)
@@ -509,18 +508,40 @@ async function extensionsOf(sitePath) {
 }
 
 /** The site's foundation: the folder `site.yml::foundation` names in the workspace, else its first foundation. */
-async function foundationOf(sitePath, rootDir) {
+/**
+ * The site's foundation on this machine, by the one rule every build and `uniweb dev` follow
+ * (`@uniweb/build`'s `detectFoundationType`): a workspace sibling, a `file:` dependency under the
+ * name `site.yml` declares, or `foundations/<name>`.
+ *
+ * ⛔ NEVER A GUESS. Until 2026-12-01 this followed `site.yml::foundation` only when it was a folder,
+ * and otherwise took the workspace's first foundation: a site declaring `@proximify/academic`
+ * registered another of the workspace's foundations on the engine, and raised that one's engine
+ * floor (a developer's report). A foundation that isn't on this machine, or that loads by URL, is
+ * not registered, and that is said.
+ *
+ * @param {string} sitePath
+ * @returns {string|null} the foundation's folder
+ */
+export function foundationOf(sitePath) {
+  let named
   try {
-    const named = (yaml.load(readFileSync(join(sitePath, 'site.yml'), 'utf8')) || {}).foundation
-    if (typeof named === 'string' && !named.startsWith('@') && !/^https?:/.test(named)) {
-      const dir = join(rootDir, named)
-      if (existsSync(join(dir, 'package.json'))) return dir
-    }
-  } catch {
-    // fall through
+    named = (yaml.load(readFileSync(join(sitePath, 'site.yml'), 'utf8')) || {}).foundation
+  } catch (err) {
+    warn(`site.yml could not be read, so nothing is registered on the engine: ${err.message}`)
+    return null
   }
-  const foundations = await discoverFoundations(rootDir)
-  return foundations.length ? join(rootDir, foundations[0].path) : null
+  let found
+  try {
+    found = detectFoundationType(named, sitePath)
+  } catch (err) {
+    warn(`The site's foundation isn't one on this machine, so nothing is registered on the engine: ${err.message}`)
+    return null
+  }
+  if (found.type !== 'local' || !found.path) {
+    warn(`The site's foundation loads by URL (${found.url ?? named}), so there is none of this project's to register on the engine.`)
+    return null
+  }
+  return found.path
 }
 
 function readRegistered(dir) {
