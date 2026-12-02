@@ -34,9 +34,12 @@ import { engineStanding } from './check-in.js'
 import {
   engineDir,
   engineGuidePath,
+  engineOrgs,
   engineRunning,
   findEngineFor,
+  orgHandles,
   originOf,
+  readEngineFile,
   readEngineInfo,
   containerLabel,
   containerOf,
@@ -147,7 +150,11 @@ export async function engineVerb(sub, rest) {
       if (info.records) say.dim(`records  ${info.records}`)
       if (info.admin) say.dim(`admin    ${info.admin}`)
       if (info.owner?.sign_in) say.dim(`sign in  ${info.owner.sign_in}`)
-      if (info.home_org) say.dim(`org      @${info.home_org}`)
+      // While it runs, the organizations it holds, read from it: the owner's handle and each org
+      // founded from the account's on Uniweb at a check-in. Stopped, the one it was made under.
+      const held = running ? orgHandles(await engineOrgs(info, readEngineFile(dir, info, 'cli_token'))) : []
+      if (held.length) say.dim(`orgs     ${held.map((h) => `@${h}`).join(', ')}`)
+      else if (info.home_org) say.dim(`org      @${info.home_org}`)
       if (info.version) say.dim(`release  ${info.version}`)
       // The CLI never signs in to it; one an earlier `uniweb engine setup` signed in is said.
       if (loggedInOrigin() === originOf(info.api)) say.err('The CLI is signed in to this engine, as an earlier `uniweb engine setup` left it. Sign in to Uniweb, where `uniweb publish` goes: uniweb login')

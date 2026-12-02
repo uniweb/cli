@@ -184,6 +184,38 @@ export function engineFilePath(dir, info, key) {
 }
 
 /**
+ * The organizations an engine holds for its owner, as its `GET /dev/orgs` answers with the
+ * engine's own key: `{ account_handle, orgs: [{ handle }] }`. Since engine 1.5.1 they are the
+ * owner's on the backend that issued the engine, founded at each check-in. Null when the engine
+ * can't be read, as when it is stopped.
+ *
+ * @param {{ api?: string }|null} info - its `engine.json`
+ * @param {string|null} token - its `cli_token`
+ * @param {typeof fetch} [fetchFn]
+ * @returns {Promise<{ account_handle?: string|null, orgs?: Array<{ handle?: string }> }|null>}
+ */
+export async function engineOrgs(info, token, fetchFn = globalThis.fetch) {
+  if (!info?.api || !token) return null
+  try {
+    const res = await fetchFn(`${originOf(info.api)}/dev/orgs`, {
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      signal: AbortSignal.timeout(3000),
+    })
+    if (!res.ok) return null
+    const body = await res.json()
+    return body && typeof body === 'object' ? body : null
+  } catch {
+    return null
+  }
+}
+
+/** The handles an orgs read names, the account's own first, each once. */
+export function orgHandles(envelope) {
+  const handles = [envelope?.account_handle, ...(Array.isArray(envelope?.orgs) ? envelope.orgs.map((o) => o?.handle) : [])]
+  return [...new Set(handles.filter((h) => typeof h === 'string' && h).map((h) => h.replace(/^@/, '')))]
+}
+
+/**
  * The engine whose API is `api` — the one a project's `$devBackend` names — or null.
  *
  * @param {string} api

@@ -40,9 +40,10 @@ import { existsSync, readdirSync, readFileSync, statSync, watch, writeFileSync }
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import yaml from 'js-yaml'
-import { detectFoundationType, resolveFoundationSrcPath } from '@uniweb/build'
+import { detectFoundationType, readFoundationName, resolveFoundationSrcPath } from '@uniweb/build'
 import { runRelayed } from '../utils/closed-reader.js'
-import { engineFilePath, engineRunning, findEngineFor, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
+import { engineFilePath, engineOrgs, engineRunning, findEngineFor, orgHandles, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
+import { belongsToScope } from '../utils/registry-orgs.js'
 import { bringUp, devBackendAddressOf } from './verbs.js'
 import { raiseEngineFloor } from './floor.js'
 import { engineStanding } from './check-in.js'
@@ -222,6 +223,23 @@ export function runnerHostOf(url) {
 }
 
 /**
+ * What a registration refused for an organization the engine doesn't hold says. The engine holds
+ * its owner's organizations on the backend that issued it, founded at each check-in (engine 1.5.1),
+ * so the remedy is on that backend: a membership, then a check-in.
+ *
+ * @param {{ name: string, scope: string, held: string[] }} p - the foundation's name, its scope,
+ *   and the handles the engine holds
+ * @returns {string[]} the headline first
+ */
+export function scopeRefusalLines({ name, scope, held }) {
+  return [
+    `The engine holds no ${scope}, so ${name}'s data schemas can't register on it. Its organizations are your account's on Uniweb, taken at each check-in${held.length ? `: ${held.map((h) => `@${h}`).join(', ')}` : ''}.`,
+    `If your account belongs to ${scope} on Uniweb, restart the engine so it checks in again: uniweb engine stop, then uniweb engine start.`,
+    `If it doesn't, an owner of ${scope} adds you there, which publishing under ${scope} needs as well.`,
+  ]
+}
+
+/**
  * Register the foundation's data schemas on the engine when they changed since it last did, with
  * the engine's own key (`engineProcessEnv`).
  *
@@ -249,6 +267,17 @@ export async function registerTypes({ foundationDir, dir, info }) {
   if (code === 0) {
     writeRegistered(dir, { ...held, [foundationDir]: digest })
     return 'registered'
+  }
+  // A refusal for an organization the engine doesn't hold says so in the engine's terms: what it
+  // holds, and what changes that. Read after the refusal, to explain it, never to gate one.
+  const name = await readFoundationName(foundationDir).catch(() => null)
+  const scope = typeof name === 'string' && name.startsWith('@') ? name.split('/')[0] : null
+  const orgs = scope ? await engineOrgs(info, token) : null
+  if (scope && belongsToScope(scope, orgs) === false) {
+    const [headline, ...more] = scopeRefusalLines({ name, scope, held: orgHandles(orgs) })
+    warn(headline)
+    for (const line of more) console.error(`  ${line}`)
+    return 'refused'
   }
   warn(
     `Registering ${relative(process.cwd(), foundationDir) || foundationDir} did not finish (above). Fix what it says, and ` +
