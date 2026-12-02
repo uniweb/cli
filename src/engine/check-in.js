@@ -98,7 +98,12 @@ export function engineStanding(info, name) {
   } else if (reason === 'engine_check_in_missing') {
     lines.push(`It has no check-in. Make one, signed in: uniweb engine update ${name}`)
   } else if (reason === 'engine_release_not_listed' || reason === 'engine_release_withdrawn') {
-    lines.push(`Move it to the release its backend offers now: uniweb engine update ${name}`)
+    // The release its backend offers, or none: since backend 1.5.2 a backend whose newest release
+    // was withdrawn offers none, never an older one, whose binary would refuse the engine's data.
+    // Then there is nothing to move to until a newer release is offered.
+    lines.push(latest
+      ? `Move it to release ${latest}, the one its backend offers now: uniweb engine update ${name}`
+      : `Its backend offers no release to move to yet. Once it offers one, uniweb engine status names it, and uniweb engine update ${name} moves the engine to it.`)
   } else if (reason === 'engine_token_refused') {
     lines.push(`Its backend no longer takes its token. Get it a new one, signed in: uniweb engine update ${name}`)
   }

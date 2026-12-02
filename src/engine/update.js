@@ -62,7 +62,8 @@ export function opensDataOf(version, dataFrom) {
 /**
  * Read the offer, settling a licence the account hasn't accepted.
  *
- * @returns {Promise<{ offer: object } | { stop: string[], exitCode: number }>}
+ * @returns {Promise<{ offer: object } | { none: true } | { stop: string[], exitCode: number }>} `none`
+ *   when the backend offers no release
  */
 async function readOffer(client, how) {
   let res
@@ -80,7 +81,7 @@ async function readOffer(client, how) {
     return readOffer(client, { ...how, interactive: false })
   }
   if (res.status === 401) return { stop: [`Your session on ${client.origin} is not accepted. Sign in again: uniweb login`], exitCode: 1 }
-  if (res.status === 404) return { stop: [`${client.origin} offers no engine release.`], exitCode: 1 }
+  if (res.status === 404) return { none: true }
   return { stop: [`${client.origin} refused the release offered: HTTP ${res.status}${body?.detail ? `, ${body.detail}` : ''}`], exitCode: 1 }
 }
 
@@ -147,6 +148,16 @@ export async function updateEngine({ name, dir, args = [], deps }) {
   // 1 · the offer
   const read = await readOffer(deps.client, how)
   if (read.stop) return stop(read.stop, read.exitCode)
+  // None offered: since backend 1.5.2 that follows a withdrawn newest release, never an older one.
+  if (read.none) {
+    const withdrawn = before?.refused?.reason === 'engine_release_withdrawn'
+    return stop([
+      `${deps.client.origin} offers no engine release now.`,
+      ...(withdrawn
+        ? [`${name} runs ${from ?? 'a release'}, which was withdrawn, so it serves nothing until a newer one is offered. Once one is, uniweb engine status names it, and this moves the engine to it: ${again}`]
+        : []),
+    ])
+  }
   const { offer } = read
 
   // 2 · a release this CLI can't drive

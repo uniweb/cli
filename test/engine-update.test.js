@@ -25,6 +25,7 @@ function backend({ offer = OFFER, token = () => Response.json({ check_in: `${ORI
       request: async (path, opts = {}) => {
         calls.push(`${opts.method || 'GET'} ${path}`)
         if (path === '/dev/engine') {
+          if (offer === null) return new Response('', { status: 404 })
           return licenceAccepted ? Response.json(offer) : Response.json({ reason: 'engine_licence_not_accepted', detail: 'Accept it first.' }, { status: 403 })
         }
         if (path === '/dev/engine/token') return token()
@@ -203,6 +204,29 @@ test('⛔ a licence not yet accepted: unattended, nothing is accepted or changed
     assert.deepEqual(e.state.events, [])
   } finally {
     e.done()
+  }
+})
+
+test('⛔ no release offered, as after a withdrawn one: nothing changes, and a withdrawn engine waits for a newer release', async () => {
+  const withdrawn = { reason: 'engine_release_withdrawn', detail: 'This release was withdrawn.' }
+  const e = engine({ version: '1.5.2', refused: withdrawn })
+  try {
+    const r = await update(e, backend({ offer: null }))
+    assert.equal(r.exitCode, 1)
+    assert.match(r.output, /https:\/\/backend\.example offers no engine release now\./)
+    assert.match(r.output, /club runs 1\.5\.2, which was withdrawn, so it serves nothing until a newer one is offered\. Once one is, uniweb engine status names it, and this moves the engine to it: uniweb engine update club/)
+    assert.deepEqual(e.state.events, [])
+  } finally {
+    e.done()
+  }
+  const plain = engine({ version: '1.5.2' })
+  try {
+    const r = await update(plain, backend({ offer: null }))
+    assert.equal(r.exitCode, 1)
+    assert.match(r.output, /offers no engine release now\./)
+    assert.doesNotMatch(r.output, /withdrawn/)
+  } finally {
+    plain.done()
   }
 })
 

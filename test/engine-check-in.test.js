@@ -98,11 +98,21 @@ test('⛔ an engine that serves nothing says why, as it sent it, and what to do'
   assert.match(lapsed.refusal[1], /^Its lease ended 2026-12-15T04:00:00Z\. It checks in again when it starts with this machine online: uniweb engine stop club, then uniweb engine start club$/)
 
   // Each that a new release or a new token puts right names `uniweb engine update`, which keeps the data.
-  for (const reason of ['engine_check_in_missing', 'engine_release_not_listed', 'engine_release_withdrawn', 'engine_token_refused']) {
+  for (const reason of ['engine_check_in_missing', 'engine_token_refused']) {
     const s = engineStanding({ refused: { reason, detail: 'd' } }, 'club')
     assert.equal(s.serving, false)
     assert.match(s.refusal.at(-1), /: uniweb engine update club$/, reason)
   }
+  // A release that is withdrawn or not listed: the release offered to move to, by name…
+  for (const reason of ['engine_release_not_listed', 'engine_release_withdrawn']) {
+    const s = engineStanding({ version: '1.5.1', latest: '1.5.2', refused: { reason, detail: 'd' } }, 'club')
+    assert.equal(s.refusal.at(-1), 'Move it to release 1.5.2, the one its backend offers now: uniweb engine update club', reason)
+  }
+  // …or, with none offered (a backend whose newest release was withdrawn offers none since 1.5.2), nothing to move to yet.
+  const waiting = engineStanding({ version: '1.5.2', refused: { reason: 'engine_release_withdrawn', detail: 'd' } }, 'club')
+  assert.equal(waiting.serving, false)
+  assert.equal(waiting.notice, null)
+  assert.equal(waiting.refusal.at(-1), 'Its backend offers no release to move to yet. Once it offers one, uniweb engine status names it, and uniweb engine update club moves the engine to it.')
   // A reason the CLI has no step for is shown as sent, alone.
   assert.deepEqual(engineStanding({ refused: { reason: 'engine_suspended', detail: 'Suspended for now.' } }, 'club').refusal, [
     'The engine club serves nothing: Suspended for now. (engine_suspended)',
