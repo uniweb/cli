@@ -1487,7 +1487,7 @@ async function main() {
         log(`  ${colors.dim}The project is pointed at it: \`uniweb dev\` and \`${prefix} engine status\` say the same until it serves.${colors.reset}`)
       } else if (result.ok) {
         success(`Its engine runs at ${result.info.api.replace(/\/api$/, '')}. The CLI stays signed in to Uniweb, where \`uniweb publish\` goes.`)
-        if (result.info.admin) log(`  ${colors.dim}Admin App: ${result.info.admin}${colors.reset}`)
+        if (result.info.admin) log(`  ${colors.dim}Solution Owner Console: ${result.info.admin}${colors.reset}`)
         if (result.info.owner?.sign_in) log(`  ${colors.dim}Sign in as its owner: ${result.info.owner.sign_in}${colors.reset}`)
         log(`  ${colors.dim}\`uniweb dev\` registers its data schemas there with the engine's own key, sends blueprint.yml, and answers the engine's compute calls on port ${result.devPort}.${colors.reset}`)
         log(`  ${colors.dim}The engine's own guide, for you or your agent: ${prefix} engine guide${colors.reset}`)

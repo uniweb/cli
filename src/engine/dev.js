@@ -232,7 +232,7 @@ export async function registerTypes({ foundationDir, dir, info }) {
  * integrations — named in full as a push names them (`@uniweb/build/uwx`'s `blueprintForWire`).
  *
  * The engine takes it once, as a live backend takes its blueprint once: changing a setting
- * afterwards is the setting's own request (the Admin App), or `uniweb engine reset`, which takes
+ * afterwards is the setting's own request (the Solution Owner Console), or `uniweb engine reset`, which takes
  * it again. A `blueprint.yml` edited after it was taken is said, not sent.
  *
  * ⭐ HELD BACK WHILE THE ENGINE WOULD LEAVE A LINE OUT. Since it is taken once, a line naming a type,
@@ -251,7 +251,7 @@ export async function sendBlueprint({ siteDir, foundationDir, extensionDirs = []
   const held = readRegistered(dir)
   if (held.blueprint) {
     if (held.blueprint !== digest) {
-      note('blueprint.yml changed since the engine took it. The engine takes it once: change a setting in its Admin App, or start over with `uniweb engine reset --yes` to take it as it is now.')
+      note('blueprint.yml changed since the engine took it. The engine takes it once: change a setting in its Solution Owner Console, or start over with `uniweb engine reset --yes` to take it as it is now.')
     }
     return 'held'
   }

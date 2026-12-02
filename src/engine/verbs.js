@@ -238,7 +238,7 @@ function sayStanding({ refusal = null, notice = null }) {
 
 function printAddresses(info) {
   if (!info) return
-  if (info.admin) say.dim(`Admin App: ${info.admin}`)
+  if (info.admin) say.dim(`Solution Owner Console: ${info.admin}`)
   if (info.owner?.sign_in) say.dim(`Sign in as its owner: ${info.owner.sign_in}`)
 }
 
