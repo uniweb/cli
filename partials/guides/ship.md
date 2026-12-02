@@ -120,6 +120,7 @@ When `status` names a newer release, take it: update, restart any running dev se
 | `fetcher.baseUrl / headers / envelope / supports / request.*` | a transport under `fetcher.transports` |
 | top-level `search:`, `submit:`, `assistant:`, `tracking:`, `api:`; `services.api`; `$devApi` | `services.<name>`; `services.backend`; `$devBackend` |
 | `$devBackend: ./mock/api.js`, a module answering the site's backend in `uniweb dev`; `@uniweb/api` | `$devBackend: http://localhost:8080/api`, an engine's address (`uniweb engine setup`); `@uniweb/sdk` |
+| an engine run by hand, its `$devBackend` written yourself, with `UNIWEB_FUNCTIONS_PORT` and `UNIWEB_FUNCTIONS_KEY` (`uniweb dev` refuses both) | the engine `uniweb engine setup` makes, which writes `$devBackend` and which `uniweb dev` registers on and answers |
 | `published: false` on a record | `draft: true` |
 | a record directory with no data schema; `records/<query>.schema.js` | the foundation's `schemas/<name>.yml` — every record needs one |
 | `slug:` key in a record file; a file holding a list | the file name is the record's name; one record per file |

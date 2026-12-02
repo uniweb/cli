@@ -52,6 +52,30 @@ const REGISTERED = 'registered.json'
 
 const c = { reset: '\x1b[0m', dim: '\x1b[2m', yellow: '\x1b[33m', red: '\x1b[31m', green: '\x1b[32m' }
 const note = (m) => console.error(`${c.dim}→ ${m}${c.reset}`)
+
+/**
+ * The variables `uniweb dev` hands its compute runner (`@uniweb/build`'s `serveDevCompute`). All of
+ * them are its own, set from the engine `uniweb engine setup` made, and none is taken from a
+ * person's environment.
+ */
+export const RUNNER_SETTINGS = ['UNIWEB_FUNCTIONS_PORT', 'UNIWEB_FUNCTIONS_HOST', 'UNIWEB_FUNCTIONS_KEY_FILE', 'UNIWEB_FUNCTIONS_KEY']
+
+/**
+ * ⛔ The two a person once set for an engine run by hand, retired with it on 2026-12-01, when the
+ * engine `uniweb engine setup` makes became the one path: lines refusing them where set, or null.
+ *
+ * @param {Record<string, string|undefined>} env
+ * @returns {string[]|null} the headline first
+ */
+export function retiredRunnerSettings(env) {
+  const set = ['UNIWEB_FUNCTIONS_PORT', 'UNIWEB_FUNCTIONS_KEY'].filter((name) => env[name])
+  if (!set.length) return null
+  const both = set.length > 1
+  return [
+    `${set.join(' and ')} ${both ? 'are' : 'is'} retired: ${both ? 'they' : 'it'} served an engine run by hand, and \`uniweb dev\` now serves the engine \`uniweb engine setup\` made, on the port it was given and with its key.`,
+    `Unset ${both ? 'them' : 'it'} (unset ${set.join(' ')}), and give this project its engine if it has none: uniweb engine setup`,
+  ]
+}
 const warn = (m) => console.error(`${c.yellow}⚠${c.reset} ${m}`)
 
 /**
@@ -65,7 +89,15 @@ const warn = (m) => console.error(`${c.yellow}⚠${c.reset} ${m}`)
 export async function prepareDevEngine({ sitePath, rootDir }) {
   const address = devBackendAddressOf(sitePath)
   const found = address ? findEngineFor(address) : null
-  if (!found) return { port: null, foundationDir: null, engine: null }
+  if (!found) {
+    // An address that is no engine here: a project cloned from someone else's machine, or an engine
+    // run by hand, which nothing here serves. The dev server still forwards to it.
+    if (address) {
+      warn(`$devBackend names ${address}, which is no engine on this machine: the site's backend requests go there, but nothing is registered on it and none of its compute calls are answered.`)
+      console.error('  To give this project its engine: uniweb engine setup')
+    }
+    return { port: null, foundationDir: null, engine: null }
+  }
   const { name, dir } = found
 
   const problem = containerSystemProblem(containerOf(dir))

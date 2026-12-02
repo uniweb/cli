@@ -251,6 +251,17 @@ export async function dev(args = []) {
     return
   }
 
+  // ⛔ The compute runner's variables are `uniweb dev`'s own, set below from the project's engine
+  // (`../engine/dev.js`). The two a person once set for an engine run by hand are refused here,
+  // saying what to do instead. Under `--published` no engine is used, and they are only dropped.
+  const { RUNNER_SETTINGS, retiredRunnerSettings } = await import('../engine/dev.js')
+  const retired = wanted.published ? null : retiredRunnerSettings(process.env)
+  if (retired) {
+    console.error(`${RED}✗${RESET} ${retired[0]}`)
+    for (const line of retired.slice(1)) console.error(`  ${line}`)
+    process.exit(1)
+  }
+
   // A `file:` foundation dependency can be satisfied by a link or by a copy,
   // and a copy is a snapshot: the dev server serves it while builds read the
   // workspace source, so the two disagree and only the browser shows it. The
@@ -276,6 +287,7 @@ export async function dev(args = []) {
   // The server this starts keeps the record the next `dev`, `--status` and `--stop` read; one
   // started any other way keeps none (`dev-server.js`).
   let env = { ...process.env, [DEV_RECORD_ENV]: '1' }
+  for (const name of RUNNER_SETTINGS) delete env[name]
   if (asked?.preview) {
     const { PREVIEW_ENV, encodePreview } = await import('@uniweb/build/site')
     env = { ...env, [PREVIEW_ENV]: encodePreview(asked.preview) }
