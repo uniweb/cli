@@ -20,9 +20,15 @@ colors:
 #   heading: '"Inter", system-ui, sans-serif'
 #   body: '"Inter", system-ui, sans-serif'
 #   code: '"JetBrains Mono", ui-monospace, monospace'
+#   # While you choose, load them from a font service, one line each:
 #   import:
 #     - url: https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap
 #     - url: https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap
+#   # Once chosen, serve their files from public/fonts/ in place of import, so a first visit
+#   # gets them sooner (`uniweb guide theme` says how to take them from Google Fonts):
+#   # faces:
+#   #   - { family: Inter, src: /fonts/inter-latin.woff2, weight: '400 700' }
+#   #   - { family: JetBrains Mono, src: /fonts/jetbrains-mono-latin.woff2, weight: '400 500' }
 
 # ─── Page Background ──────────────────────────────────────────────────────────
 # The page behind the sections; `section` when unset, so it matches them.
