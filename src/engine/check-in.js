@@ -85,7 +85,7 @@ export function engineStanding(info, name) {
   const refused = info?.refused
   const latest = typeof info?.latest === 'string' ? info.latest : null
   const notice = latest && newer(latest, info?.version)
-    ? `Engine release ${latest} is offered${info?.version ? `; ${name} runs ${info.version}` : ''}.`
+    ? `Engine release ${latest} is offered${info?.version ? `; ${name} runs ${info.version}` : ''}. To move to it: uniweb engine update ${name}`
     : null
   if (!refused || typeof refused !== 'object') return { serving: true, refusal: null, notice }
 
@@ -96,9 +96,11 @@ export function engineStanding(info, name) {
   if (reason === 'engine_lease_lapsed') {
     lines.push(`${refused.lease_until ? `Its lease ended ${refused.lease_until}. ` : ''}It checks in again when it starts with this machine online: ${restart}`)
   } else if (reason === 'engine_check_in_missing') {
-    lines.push('It has no check-in, which setup makes. Give the project a new engine: uniweb engine setup (this one\'s data stays in its folder)')
-  } else if (reason === 'engine_release_not_listed' || reason === 'engine_release_withdrawn' || reason === 'engine_token_refused') {
-    lines.push('It needs the release its backend offers now. Give the project a new engine: uniweb engine setup (this one\'s data stays in its folder)')
+    lines.push(`It has no check-in. Make one, signed in: uniweb engine update ${name}`)
+  } else if (reason === 'engine_release_not_listed' || reason === 'engine_release_withdrawn') {
+    lines.push(`Move it to the release its backend offers now: uniweb engine update ${name}`)
+  } else if (reason === 'engine_token_refused') {
+    lines.push(`Its backend no longer takes its token. Get it a new one, signed in: uniweb engine update ${name}`)
   }
   return { serving: false, refusal: lines, notice }
 }

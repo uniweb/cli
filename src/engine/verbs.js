@@ -243,7 +243,7 @@ function printAddresses(info) {
 }
 
 /** The engine named, or the one the project's `$devBackend` names. */
-async function engineFor(name) {
+export async function engineFor(name) {
   if (name) {
     const dir = engineDir(name)
     return existsSync(join(dir, 'compose.yaml')) ? { name, dir } : null

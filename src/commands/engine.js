@@ -2,7 +2,10 @@
  * `uniweb engine` — the Application Engine for your machine, from your account.
  *
  *   uniweb engine get [<dir>]      write the engine's files into <dir> (default `uniweb-engine`)
- *   uniweb engine update [<dir>]   the same, for a directory that holds them (default `.`)
+ *   uniweb engine update [<name>]  move this project's engine, or the one named, to the release
+ *                                  offered now, keeping its data when the release opens it
+ *                                  (`../engine/update.js`)
+ *   uniweb engine update <dir>     refresh a folder of a release's files, as `get` wrote them
  *   uniweb engine licence [--accept <version>]   the engine's licence, or this account's acceptance of
  *                                  a version of it (`../engine/licence.js`)
  *   uniweb engine setup | start | stop | status | reset   the engine running here, for this project
@@ -40,7 +43,10 @@ import { pipeline } from 'node:stream/promises'
 import { BackendClient } from '../backend/client.js'
 import { humanBytes } from '../utils/bytes.js'
 import { checkFlags } from '../utils/flag-guard.js'
-import { ENGINE_VERBS, engineVerb } from '../engine/verbs.js'
+import { ENGINE_VERBS, engineVerb, engineFor, bringUp } from '../engine/verbs.js'
+import { updateEngine } from '../engine/update.js'
+import { containerOf, containerSystemProblem, engineRunning, readEngineInfo, stopEngine, wipeEngine } from '../engine/local.js'
+import { getCliVersion } from '../versions.js'
 import { acceptLicence, readLicence, settleLicence } from '../engine/licence.js'
 import { confirm, isNonInteractive } from '../utils/interactive.js'
 import { readFlagValue } from '../utils/args.js'
@@ -222,7 +228,8 @@ export async function engine(args = [], deps = {}) {
     console.log('  reset [<name>] --yes    Wipe it and start over; `uniweb dev` registers the data schemas again')
     console.log('  guide [<name>]          Print the engine\'s own guide (its AGENTS.md), for you or your agent')
     console.log('  get [<dir>]             Download the Application Engine for this machine into <dir> (default uniweb-engine)')
-    console.log('  update [<dir>]          Bring a downloaded engine up to date (default: this directory)')
+    console.log('  update [<name>] [--yes] Move this project\'s engine (or the one named) to the release offered now')
+    console.log('  update <dir>            Refresh a folder of the engine\'s files, as `get` wrote them')
     console.log('  licence [--accept <version>]')
     console.log('                          Show the engine\'s licence, or accept that version of it for your account')
     return { exitCode: sub ? 2 : 0 }
@@ -235,6 +242,39 @@ export async function engine(args = [], deps = {}) {
   }
   if (ENGINE_VERBS.includes(sub)) return engineVerb(sub, args.slice(1))
   if (sub === 'licence') return licenceVerb(args.slice(1), deps.client ?? new BackendClient({ args, command: 'Reading the engine licence' }))
+  if (sub === 'update') {
+    // An engine on this machine, this project's or the one named, moves to the release offered
+    // (`../engine/update.js`). A path is a folder of a release's files, refreshed as before.
+    const target = args.slice(1).filter((a) => !a.startsWith('-'))[0]
+    if (!target || /^[a-z0-9][a-z0-9-]*$/.test(target)) {
+      const found = await engineFor(target)
+      if (found) {
+        const client = deps.client ?? new BackendClient({ args, command: 'Updating the engine' })
+        return updateEngine({
+          ...found,
+          args,
+          deps: {
+            client,
+            getFiles: async (dir) => (await engine(['update', dir], { ...deps, client, setup: true })).exitCode,
+            problem: (dir) => containerSystemProblem(containerOf(dir)),
+            running: engineRunning,
+            stop: stopEngine,
+            wipe: wipeEngine,
+            start: bringUp,
+            readInfo: readEngineInfo,
+            cliVersion: getCliVersion(),
+            interactive: deps.interactive ?? !isNonInteractive(args),
+            ask: deps.ask ?? confirm,
+            ...deps.engineOps,
+          },
+        })
+      }
+      if (target && !existsSync(resolve(target))) {
+        say.err(`There is no engine named ${target} on this machine, and no folder ${target} here.`)
+        return { exitCode: 2 }
+      }
+    }
+  }
   const positional = args.slice(1).filter((a) => !a.startsWith('-'))
   if (positional.length > 1) {
     say.err(`Usage: uniweb engine ${sub} [<dir>]`)

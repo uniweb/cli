@@ -2321,7 +2321,8 @@ ${colors.bright}Usage:${colors.reset}
   uniweb engine reset [<name>] --yes     Wipe it and start over
   uniweb engine guide [<name>]           Print the engine's own guide, for you or your AI agent
   uniweb engine get [<dir>]              Download the engine's files into <dir> (default: uniweb-engine)
-  uniweb engine update [<dir>]           Bring downloaded files up to date (default: this directory)
+  uniweb engine update [<name>] [--yes]  Move it to the release offered now, keeping its data when it can
+  uniweb engine update <dir>             Refresh a folder of the engine's files, as \`get\` wrote them
   uniweb engine licence [--accept <version>]
                                          Show the engine's licence, or accept that version of it
 
@@ -2333,6 +2334,10 @@ set up on. The CLI never signs in to it: it stays signed in to Uniweb, where a s
 published, and refuses \`uniweb login\` to the engine.
 \`uniweb create\` runs it for a solution template. With ${colors.bright}--engine <dir>${colors.reset}, the files come
 from that folder (a release's compose.yaml, guide and images) instead of being downloaded.
+
+${colors.bright}update${colors.reset} moves the project's engine to the release its backend offers, checking first that
+this CLI can drive it and that it opens the engine's data. When it can't, updating wipes the
+data, so it asks, or takes --yes. It gets the engine a check-in when it has none.
 
 The engine's ${colors.bright}licence${colors.reset} is the account holder's to accept. At a terminal, setup and \`get\` show it
 and ask. Run unattended, as by an agent, they accept nothing: show the person the licence

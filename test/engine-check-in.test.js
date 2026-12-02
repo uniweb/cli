@@ -78,12 +78,12 @@ test('⛔ a refusal is shown as the backend sent it, and writes nothing', async 
 
 test('⭐ an engine with no `refused` serves; a newer release offered is a notice, never an update', () => {
   assert.deepEqual(engineStanding({ version: '1.6.0' }, 'club'), { serving: true, refusal: null, notice: null })
-  assert.equal(engineStanding({ version: '1.6.0', latest: '1.7.0' }, 'club').notice, 'Engine release 1.7.0 is offered; club runs 1.6.0.')
+  assert.equal(engineStanding({ version: '1.6.0', latest: '1.7.0' }, 'club').notice, 'Engine release 1.7.0 is offered; club runs 1.6.0. To move to it: uniweb engine update club')
   // What follows a `+` is ignored, and an engine that names no release is older than every one.
   assert.equal(engineStanding({ version: '1.7.0+12.abc12345', latest: '1.7.0' }, 'club').notice, null)
   assert.equal(engineStanding({ version: '1.8.0', latest: '1.7.0' }, 'club').notice, null)
-  assert.equal(engineStanding({ version: '0.0.0+5312.0f1a7916', latest: '1.6.0' }, 'club').notice, 'Engine release 1.6.0 is offered; club runs 0.0.0+5312.0f1a7916.')
-  assert.equal(engineStanding({ latest: '1.6.0' }, 'club').notice, 'Engine release 1.6.0 is offered.')
+  assert.equal(engineStanding({ version: '0.0.0+5312.0f1a7916', latest: '1.6.0' }, 'club').notice, 'Engine release 1.6.0 is offered; club runs 0.0.0+5312.0f1a7916. To move to it: uniweb engine update club')
+  assert.equal(engineStanding({ latest: '1.6.0' }, 'club').notice, 'Engine release 1.6.0 is offered. To move to it: uniweb engine update club')
   assert.equal(engineStanding({ version: '1.6.0', latest: 'next' }, 'club').notice, null)
   assert.deepEqual(engineStanding(null, 'club'), { serving: true, refusal: null, notice: null })
 })
@@ -97,10 +97,11 @@ test('⛔ an engine that serves nothing says why, as it sent it, and what to do'
   const lapsed = engineStanding({ refused: { reason: 'engine_lease_lapsed', detail: 'No check-in went through.', lease_until: '2026-12-15T04:00:00Z' } }, 'club')
   assert.match(lapsed.refusal[1], /^Its lease ended 2026-12-15T04:00:00Z\. It checks in again when it starts with this machine online: uniweb engine stop club, then uniweb engine start club$/)
 
+  // Each that a new release or a new token puts right names `uniweb engine update`, which keeps the data.
   for (const reason of ['engine_check_in_missing', 'engine_release_not_listed', 'engine_release_withdrawn', 'engine_token_refused']) {
     const s = engineStanding({ refused: { reason, detail: 'd' } }, 'club')
     assert.equal(s.serving, false)
-    assert.match(s.refusal.at(-1), /uniweb engine setup \(this one's data stays in its folder\)$/, reason)
+    assert.match(s.refusal.at(-1), /: uniweb engine update club$/, reason)
   }
   // A reason the CLI has no step for is shown as sent, alone.
   assert.deepEqual(engineStanding({ refused: { reason: 'engine_suspended', detail: 'Suspended for now.' } }, 'club').refusal, [
