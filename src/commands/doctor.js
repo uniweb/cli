@@ -40,7 +40,6 @@ import { surveyWorkspaceDeps } from '../utils/dep-survey.js'
 import { discoverFoundations, discoverSites } from '../utils/discover.js'
 import { siteAround } from '../utils/pick-site.js'
 import { workspaceTypesDefinedTwice } from '../utils/workspace-types.js'
-import { checkSiteInstall } from '../utils/install-integrity.js'
 import { findVideoTools } from '../backend/prepare-video.js'
 import { editWorkspaceFilePackages } from '../utils/workspace-packages.js'
 import { findWorkspaceRoot } from '../utils/workspace.js'
@@ -2574,27 +2573,6 @@ async function runDoctor(args = []) {
       success(`Dependency path: ${depValue}`)
     } else {
       success(`Dependency: ${depValue} (npm package)`)
-    }
-
-    // Is what is installed what is declared? A `file:` dependency can be
-    // satisfied by a link or by a copy, and only the link stays true. The copy
-    // is invisible to a build — which reads the workspace source directly — so
-    // it surfaces as a dev server serving stale code, or nothing at all.
-    for (const finding of checkSiteInstall(
-      { name: siteName, path: sitePath },
-      matchingFoundation,
-      workspaceDir
-    )) {
-      issues.push({
-        id: finding.id,
-        type: finding.severity,
-        site: siteName,
-        message: finding.message
-      })
-      error(`[${finding.id}] ${finding.message}`)
-      log(`${colors.dim}${finding.detail}${colors.reset}`)
-      log('')
-      log(`  ${colors.dim}To fix: ${finding.remedy}${colors.reset}`)
     }
 
     // Check if foundation is built

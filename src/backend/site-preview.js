@@ -19,7 +19,7 @@
 import { readBackendState, parseCatalogRef } from '@uniweb/build/uwx'
 import { BackendClient } from './client.js'
 import { resolveWorkspace } from './workspace.js'
-import { readDeclaredFoundation } from '../utils/install-integrity.js'
+import { readDeclaredFoundation } from '../utils/site-foundation.js'
 import { syncedBackends } from '../utils/site-identity.js'
 
 /**
