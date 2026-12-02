@@ -15,12 +15,10 @@
  * `create` then failed with "rate limit exceeded".
  */
 
-import { pipeline } from 'node:stream/promises'
-import { createGunzip } from 'node:zlib'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import * as tar from 'tar'
+import { extract } from 'tar'
 import { fetchWithRetry as sharedFetchWithRetry } from '../../utils/fetch-retry.js'
 
 // GitHub repository for official templates
@@ -68,7 +66,9 @@ export async function fetchOfficialTemplate(name, options = {}) {
   try {
     onProgress?.('Extracting template...')
 
-    await pipeline(response.body, createGunzip(), tar.extract({ cwd: tempDir, strip: 0 }))
+    // tar 8 finds the gzip itself, and writes no link that resolves outside `cwd`, as tar 7 did from
+    // 7.5.5 through a link the archive made first (GHSA-4pf9-5fpx-xmr6; test/template-fetchers.test.js).
+    await extract({ input: response.body, cwd: tempDir })
 
     // The tarball holds the template in a folder named after it:
     // marketing.tar.gz extracts to marketing/template.json

@@ -2,12 +2,10 @@
  * npm package fetcher - downloads and extracts templates from npm registry
  */
 
-import { pipeline } from 'node:stream/promises'
-import { createGunzip } from 'node:zlib'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import * as tar from 'tar'
+import { extract } from 'tar'
 import { fetchWithRetry as sharedFetchWithRetry } from '../../utils/fetch-retry.js'
 
 /**
@@ -57,11 +55,9 @@ export async function fetchNpmTemplate(packageName, options = {}) {
       throw new Error(`Failed to download tarball: ${tarballResponse.status}`)
     }
 
-    await pipeline(
-      tarballResponse.body,
-      createGunzip(),
-      tar.extract({ cwd: tempDir, strip: 1 }) // strip 'package/' prefix
-    )
+    // tar 8 finds the gzip itself, and writes no link that resolves outside `cwd`, as tar 7 did from
+    // 7.5.5 through a link the archive made first (GHSA-4pf9-5fpx-xmr6; test/template-fetchers.test.js).
+    await extract({ input: tarballResponse.body, cwd: tempDir, strip: 1 }) // strip 'package/' prefix
 
     onProgress?.(`Extracted to ${tempDir}`)
 

@@ -11,12 +11,10 @@
  * through the API, token or not.
  */
 
-import { pipeline } from 'node:stream/promises'
-import { createGunzip } from 'node:zlib'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import * as tar from 'tar'
+import { extract } from 'tar'
 import { fetchWithRetry as sharedFetchWithRetry } from '../../utils/fetch-retry.js'
 
 /**
@@ -86,11 +84,10 @@ export async function fetchGitHubTemplate(owner, repo, options = {}) {
 
     onProgress?.(`Downloading and extracting...`)
 
-    await pipeline(
-      response.body,
-      createGunzip(),
-      tar.extract({ cwd: tempDir, strip: 1 }) // the archive's one top folder: 'repo-ref/' (codeload) or 'owner-repo-sha/' (API)
-    )
+    // tar 8 finds the gzip itself, and writes no link that resolves outside `cwd`, as tar 7 did from
+    // 7.5.5 through a link the archive made first (GHSA-4pf9-5fpx-xmr6; test/template-fetchers.test.js).
+    // strip: the archive's one top folder, 'repo-ref/' (codeload) or 'owner-repo-sha/' (API).
+    await extract({ input: response.body, cwd: tempDir, strip: 1 })
 
     onProgress?.(`Extracted to ${tempDir}`)
 
