@@ -333,6 +333,7 @@ test('uploadFoundationCode surfaces per-file failures and skips verification', a
     assert.equal(result.failed.length, 1)
     assert.equal(result.failed[0].path, 'assets/style.css')
     assert.equal(result.failed[0].status, 413)
+    assert.deepEqual(result.heldBack, ['entry.js'], 'the entry waits for the file that failed')
     assert.equal(result.verified, null, 'no verification after failures')
   } finally {
     globalThis.fetch = realFetch
@@ -449,6 +450,46 @@ test('an entry that is not present but carries no url fails without a request', 
     assert.equal(result.failed.length, 3)
     assert.ok(result.failed.every((f) => f.detail === 'the plan gave no upload URL'))
     assert.equal(calls.length, 1, 'only the plan request was made')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+/**
+ * ⭐ A version loads once its entry is stored, and a reader may take a stored entry to mean the
+ * whole version is in place. So the entry goes up last AND only once nothing before it failed —
+ * until 2026-12-05 it went up anyway, and a version could load with a chunk missing.
+ */
+test('⭐ a file that fails holds the entry back; the files after it still go up', async () => {
+  const dir = makeDist()
+  const { fetch: planned, calls } = presentAwareFetch({})
+  const stub = async (url, opts = {}) =>
+    String(url).endsWith('/up/assets/style.css') && opts.method === 'PUT'
+      ? (calls.push({ url: String(url), method: 'PUT' }), { ok: false, status: 403, text: async () => 'denied' })
+      : planned(url, opts)
+  try {
+    const result = await withFetch(stub, () => deliver(dir))
+    assert.deepEqual(result.failed.map((f) => f.path), ['assets/style.css'])
+    assert.deepEqual(result.heldBack, ['entry.js'])
+    assert.deepEqual(result.uploaded, ['runtime-pin.json'], 'a re-run has less to send')
+    const puts = calls.filter((c) => c.method === 'PUT').map((c) => c.url)
+    assert.ok(!puts.some((u) => u.endsWith('/up/entry.js')), 'the entry was not sent')
+    assert.equal(result.verified, null)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a re-run after it sends what is missing, then the entry, last', async () => {
+  const dir = makeDist()
+  const { fetch, calls } = presentAwareFetch({ stored: ['runtime-pin.json'] })
+  try {
+    const result = await withFetch(fetch, () => deliver(dir))
+    assert.deepEqual(result.failed, [])
+    assert.deepEqual(result.heldBack, [])
+    const puts = calls.filter((c) => c.method === 'PUT').map((c) => c.url)
+    assert.deepEqual(puts, ['http://localhost:8080/up/assets/style.css', 'http://localhost:8080/up/entry.js'])
+    assert.equal(result.verified, true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

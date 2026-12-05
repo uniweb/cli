@@ -14,9 +14,11 @@
  *               (prod — storage PUTs; bytes never transit the backend). The CLI
  *               never branches on the mode.
  *   2. UPLOAD — PUT each file's raw bytes to its URL with the given headers.
- *               The ENTRY uploads LAST: a partial upload never yields a
- *               loadable version (practical atomicity — there is no server
- *               confirm step by design).
+ *               The ENTRY uploads LAST, and only once every file before it is
+ *               stored: a partial upload never yields a loadable version
+ *               (practical atomicity — there is no server confirm step by
+ *               design). A file that fails holds the entry back; the files
+ *               after it still go up, so a re-run has less to send.
  *
  * When the plan tells us where the version will be readable, the entry is
  * fetched back from that location and compared byte-for-byte — the e2e proof
@@ -211,8 +213,9 @@ export function computeFoundationDigest(distDir) {
  */
 
 /**
- * Deliver a foundation's code: plan, upload (entry last), verify (direct
- * mode). Returns a result object; throws only on plan-level failures.
+ * Deliver a foundation's code: plan, upload (entry last, and held back when a
+ * file before it failed), verify (direct mode). Returns a result object; throws
+ * only on plan-level failures.
  *
  * @param {object} opts
  * @param {string} opts.apiBase  - registry origin (e.g. http://localhost:8080)
@@ -224,6 +227,8 @@ export function computeFoundationDigest(distDir) {
  * @param {(msg: string) => void} [opts.onProgress]
  * @returns {Promise<{ mode: string, uploaded: string[], stored: string[], failed: Array<{path, status, detail}>, verified: boolean|null, serveBase: string|null }>}
  *   `stored` — files the plan reported as already stored (`present: true`), not re-sent.
+ *   `heldBack` — the entry, when a file before it failed: not sent, so the version can't load
+ *   with a file missing. A re-run sends what is missing, then the entry.
  * @throws {Error} when the plan is refused — with `status`, and the problem+json
  *   `detail` and `code` when the body carries them
  */
@@ -241,7 +246,9 @@ export async function uploadFoundationCode({
     return {
       mode: 'none',
       uploaded: [],
+      stored: [],
       failed: [],
+      heldBack: [],
       verified: null,
       serveBase: null
     }
@@ -299,6 +306,7 @@ export async function uploadFoundationCode({
   const uploaded = []
   const stored = []
   const failed = []
+  const heldBack = []
   for (const file of uploadOrder(list)) {
     const target = targets.get(file.path)
     if (!target) {
@@ -328,6 +336,15 @@ export async function uploadFoundationCode({
         status: 0,
         detail: 'the plan gave no upload URL'
       })
+      continue
+    }
+    // ⭐ THE ENTRY GOES UP ONLY AFTER EVERY FILE BEFORE IT. A version loads once its entry is
+    // stored, and a reader may take a stored entry to mean the whole version is in place. So a file
+    // that failed holds the entry back, and the command fails; a re-run sends what is missing, then
+    // the entry. ⛔ Until 2026-12-05 the entry was sent anyway, and a version could load with a
+    // chunk missing.
+    if (file.path === ENTRY_PATH && failed.length) {
+      heldBack.push(file.path)
       continue
     }
     const bytes = readFileSync(join(distDir, file.path))
@@ -394,7 +411,7 @@ export async function uploadFoundationCode({
     }
   }
 
-  return { mode: plan.mode || 'direct', uploaded, stored, failed, verified, serveBase }
+  return { mode: plan.mode || 'direct', uploaded, stored, failed, heldBack, verified, serveBase }
 }
 
 /**

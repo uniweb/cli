@@ -1361,6 +1361,11 @@ async function runRegister(args = []) {
             `  ${colors.red}${f.path}${colors.reset} ${colors.dim}HTTP ${f.status} ${f.detail}${colors.reset}`
           )
         }
+        if (result.heldBack?.length) {
+          log(
+            `  ${colors.dim}${result.heldBack.join(', ')} not sent: the entry goes up only once every other file is stored, so the version never loads with one missing.${colors.reset}`
+          )
+        }
         log(
           `  ${colors.dim}Re-run \`uniweb register\` to resume — files already stored are skipped.${colors.reset}`
         )
