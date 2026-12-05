@@ -2472,9 +2472,10 @@ Record files keep their \`$uuid\`: it is the record's own id, not a backend's.
 To duplicate a project:
   cp -R my-site my-site-2 && cd my-site-2 && uniweb forget --all
 
-In a copy that holds its foundation's source, rename the foundation too
-(\`name\` in its main.js): under the original's name, the copy's first publish
-would release the copy's code as the original foundation's next version.
+A copy that holds its foundation's source holds the same foundation, and two
+copies that release under one name share one line of versions. To make the
+copy's a new foundation, change \`name\` in its main.js before the first push;
+to keep the original's, copy only the site.
 `,
     compute: `
 ${colors.cyan}${colors.bright}uniweb compute run${colors.reset} ${colors.dim}— Run a compute function on this machine, under the rules it runs by${colors.reset}
