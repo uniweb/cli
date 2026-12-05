@@ -262,10 +262,11 @@ export async function dev(args = []) {
   const command = [bin, ...rest].join(' ')
 
   // ⭐ A SITE WHOSE FOUNDATION IS A CATALOG REF — a clone — is previewed with what the backend
-  // it is on says: where that version is served. Asked here, for this dev server alone, and
-  // handed to it in its environment; nothing is written (`backend/site-preview.js`). Any other
-  // site needs nothing from a backend, and this asks nothing.
+  // it is on says: the version a publish delivers for the one it names, and where that is served.
+  // Asked here, for this dev server alone, and handed to it in its environment; nothing is written
+  // (`backend/site-preview.js`). Any other site needs nothing from a backend, and this asks nothing.
   const { readSitePreview } = await import('../backend/site-preview.js')
+  const { deliveredClause } = await import('../utils/delivered-foundation.js')
   const asked = await readSitePreview({ siteDir: sitePath, args })
   if (asked?.refused) {
     console.error(`${RED}✗${RESET} ${asked.refused[0]}`)
@@ -280,7 +281,9 @@ export async function dev(args = []) {
     const { PREVIEW_ENV, encodePreview } = await import('@uniweb/build/site')
     env = { ...env, [PREVIEW_ENV]: encodePreview(asked.preview) }
     console.error(
-      `${DIM}→ Previewing with ${asked.preview.foundation.ref}, served by ${asked.preview.backend}${RESET}`
+      asked.delivered
+        ? `${DIM}→ Previewing with ${asked.delivered}, ${deliveredClause(asked.preview.foundation.ref, asked.delivered)}, served by ${asked.preview.backend}${RESET}`
+        : `${DIM}→ Previewing with ${asked.preview.foundation.ref}, served by ${asked.preview.backend}${RESET}`
     )
   }
   // `--hidden`: this dev server shows what is hidden, marked, rather than leave it out.

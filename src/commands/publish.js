@@ -123,6 +123,7 @@ import { mountsBeforeSending } from '../backend/mounts-before-sending.js'
 import { resolveWorkspace, describeWorkspace, previewWorkspace, SOURCE_LABEL } from '../backend/workspace.js'
 import { uploadSiteMedia, describeAssetRefusal } from '../backend/site-media.js'
 import { liveAddress } from '../backend/live-address.js'
+import { deliveredSentence } from '../utils/delivered-foundation.js'
 import {
   updateBackendMap,
   readBackendState,
@@ -1028,6 +1029,11 @@ export async function publish(args = []) {
       ? siteYml.foundation
       : siteYml.foundation?.ref || null
   const recordedRef = fnd.ref || siteYmlRef
+  // What went live, as the reply names it: at times a newer patch of the version named
+  // (`utils/delivered-foundation.js`). A reply that names none, as for a site with no foundation,
+  // leaves the version named.
+  const delivered =
+    typeof result.delivered_foundation === 'string' && result.delivered_foundation ? result.delivered_foundation : null
   const recordAtRest = deployRecordAtRest(siteDir)
   await persistLastDeploy(siteDir, {
     targetName: resolved.targetName,
@@ -1053,7 +1059,9 @@ export async function publish(args = []) {
       siteUuid,
       url: serveUrl,
       foundation: {
-        ...(recordedRef ? { ref: recordedRef } : {}),
+        ...(delivered || recordedRef ? { ref: delivered || recordedRef } : {}),
+        // The version the site names, when a newer patch of it went out.
+        ...(delivered && recordedRef && delivered !== recordedRef ? { named: recordedRef } : {}),
         released: fnd.released
       },
       // No `runtime` here. `deploy.yml` records what this publish DID, and a
@@ -1082,6 +1090,8 @@ export async function publish(args = []) {
     `Published ${c.bold}${siteUuid}${c.reset}${result.status ? ` (${result.status})` : ''}`
   )
   for (const line of publishSentences(result)) say.info(line)
+  const runs = deliveredSentence(recordedRef, delivered)
+  if (runs) say.info(runs)
 
   // ⛔ SAY IT WHEN A LANGUAGE ASKED FOR DID NOT GO OUT.
   //

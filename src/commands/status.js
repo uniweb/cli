@@ -69,6 +69,7 @@ import { listSyncedBackends, readBackendState } from '@uniweb/build/uwx'
 import { resolveLocalFoundation, foundationScopedName } from '../backend/foundation-bring-along.js'
 import { computeFoundationDigest } from '../utils/code-upload.js'
 import { compareSemverPrecedence } from '../utils/semver-precedence.js'
+import { deliveredClause } from '../utils/delivered-foundation.js'
 import { checkFlags } from '../utils/flag-guard.js'
 import { isExpired, readRegistryAuth } from '../utils/registry-auth.js'
 import {
@@ -749,10 +750,12 @@ async function appChecks(siteDir, siteYml, { offline, args, git }) {
     }
     return readAppChanges({ client, siteDir, siteUuid: uuid })
   }
+  // The site's state is read once; the foundation check reads what a publish delivers from it.
+  const siteState = uuid ? client.siteState(uuid) : null
   const [state, changes, foundation, promotion] = await Promise.all([
-    uuid ? client.siteState(uuid) : null,
+    siteState,
     uuid ? readChanges().catch((err) => ({ error: err })) : null,
-    foundationCheck(siteDir, siteYml, client).catch(() => null),
+    foundationCheck(siteDir, siteYml, client, siteState).catch(() => null),
     uuid ? client.readPromotion(uuid).catch(() => null) : null
   ])
 
@@ -1166,9 +1169,10 @@ function noBaseChanges(list, recordsNotPlaced, movedFrom = null) {
 
 /**
  * `app.foundation`: the local foundation against its registered version — what the next
- * push or publish does with it (`backend/foundation-bring-along.js`).
+ * push or publish does with it (`backend/foundation-bring-along.js`). For a foundation the site
+ * names by catalog ref, what a publish delivers of it (`catalogFoundationCheck`).
  */
-async function foundationCheck(siteDir, siteYml, client) {
+async function foundationCheck(siteDir, siteYml, client, siteState = null) {
   const fnd = foundationRef(siteYml)
   const { scope: fndScope, version: fndVersion } = splitFoundationRef(fnd)
   const local = resolveLocalFoundation(siteDir, siteYml)
@@ -1190,10 +1194,60 @@ async function foundationCheck(siteDir, siteYml, client) {
     }
     return { id: 'app.foundation', state: 'attention', summary: "The foundation's code changed since it was registered — the next push or publish releases it as the next version." }
   }
-  if (fndVersion && latest.latest_version !== fndVersion) {
-    return { id: 'app.foundation', state: 'attention', summary: `A newer version of the foundation (${latest.latest_version}) is registered than the site pins (${fndVersion}).` }
+  if (!fndVersion) return null
+  const site = siteState ? (await Promise.resolve(siteState).catch(() => null))?.site : null
+  return catalogFoundationCheck({
+    named: fnd,
+    latest: latest.latest_version,
+    publishFoundations: site?.publish_foundations,
+    live: site?.published ? site.last_published_foundation : null
+  })
+}
+
+/**
+ * What status says of a foundation the site names by catalog ref, as a clone's is.
+ *
+ * ⭐ WHAT A PUBLISH DELIVERS IS THE BACKEND'S CHOICE, READ, NEVER WORKED OUT HERE
+ * (`utils/delivered-foundation.js`). The site's status names that choice for each foundation the
+ * backend's copy of the site names (`publish_foundations`). So a newer version waits for
+ * `site.yml` only when a publish would not take it, and where the status names no choice (a
+ * backend that does not report one, or a version its copy of the site doesn't name yet), status
+ * says what is registered and nothing more.
+ *
+ * @param {object} p
+ * @param {string} p.named - the `@scope/name@version` site.yml names
+ * @param {string|null} p.latest - the newest version registered
+ * @param {Array<{ named: string, delivered: string }>|undefined} p.publishFoundations
+ * @param {string|null|undefined} p.live - what the last publish delivered, while the site is live
+ */
+export function catalogFoundationCheck({ named, latest, publishFoundations, live }) {
+  const version = (ref) => splitFoundationRef(ref).version
+  const namedVersion = version(named)
+  const choice = Array.isArray(publishFoundations) ? publishFoundations.find((f) => f?.named === named) : null
+  const delivers = typeof choice?.delivered === 'string' ? version(choice.delivered) : null
+  const liveVersion = live ? version(live) : null
+  const check = (state, summary, lines = []) => ({
+    id: 'app.foundation',
+    state,
+    summary,
+    ...(lines.length ? { lines } : {}),
+    detail: { named, delivers: choice?.delivered ?? null, live: live ?? null, latest: latest ?? null }
+  })
+
+  // No choice to read: what is registered, and nothing about what a publish does with it.
+  if (!delivers) {
+    return latest && latest !== namedVersion
+      ? check('attention', `A newer version of the foundation (${latest}) is registered than the one the site names (${namedVersion}).`)
+      : check('ok', `The site names the latest version of its foundation (${namedVersion}).`)
   }
-  return { id: 'app.foundation', state: 'ok', summary: `The site pins the latest version of its foundation (${fndVersion}).` }
+  const why = deliveredClause(named, choice.delivered)
+  const patch = why ? `A publish delivers ${delivers}, ${why}.` : null
+  const moves = liveVersion && liveVersion !== delivers ? `The live site runs ${liveVersion} of the foundation; its next publish delivers ${delivers}.` : null
+  if (latest && compareSemverPrecedence(delivers, latest) === -1) {
+    return check('attention', `A newer version of the foundation (${latest}) is registered: the site moves to it when site.yml names it.`, [patch, moves].filter(Boolean))
+  }
+  if (moves) return check('attention', moves, patch ? [patch] : [])
+  return check('ok', patch || `The site names the latest version of its foundation (${namedVersion}).`)
 }
 
 /**

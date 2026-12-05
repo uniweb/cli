@@ -30,8 +30,9 @@ function site({ foundation = REF, backends = { [ORIGIN]: { site: { uuid: 'SITE' 
   return dir
 }
 
-function clientAnswering(reply, origin = ORIGIN) {
+function clientAnswering(reply, origin = ORIGIN, { status = null } = {}) {
   const client = { origin, asked: [], workspace: undefined }
+  client.siteStatus = async () => status
   client.readRegisteredFoundation = async (siteUuid, ref) => {
     client.asked.push([siteUuid, ref, client.workspace])
     return reply
@@ -73,6 +74,36 @@ test('⭐ a backend that does not say where it is served — said, and nothing s
 
     const failed = await readSitePreview({ siteDir: dir, args: ARGS, client: clientAnswering(null) })
     assert.match(failed.refused[0], /Could not read @acme\/fnd@1\.0\.0 through this site/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('⭐ previews the code a publish delivers: a newer patch of the named version, the backend\'s choice', async () => {
+  const dir = site()
+  try {
+    const status = { publish_foundations: [{ named: REF, delivered: '@acme/fnd@1.0.3' }] }
+    const client = clientAnswering(REPLY, ORIGIN, { status })
+    const asked = await readSitePreview({ siteDir: dir, args: ARGS, client })
+    // Read for the delivered version; the answer still names site.yml's ref, the one the dev server honors.
+    assert.deepEqual(client.asked, [['SITE', '@acme/fnd@1.0.3', '@acme']])
+    assert.equal(asked.preview.foundation.ref, REF)
+    assert.equal(asked.preview.foundation.url, REPLY.module_url)
+    assert.equal(asked.delivered, '@acme/fnd@1.0.3')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a version the backend\'s copy of the site does not name yet is previewed as named', async () => {
+  const dir = site()
+  try {
+    // site.yml changed and not pushed: the backend's choice is for another version.
+    const status = { publish_foundations: [{ named: '@acme/fnd@0.9.0', delivered: '@acme/fnd@0.9.4' }] }
+    const client = clientAnswering(REPLY, ORIGIN, { status })
+    const asked = await readSitePreview({ siteDir: dir, args: ARGS, client })
+    assert.deepEqual(client.asked, [['SITE', REF, '@acme']])
+    assert.equal(asked.delivered, undefined)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
