@@ -55,7 +55,7 @@ Adapters: `github-pages`, `cloudflare-pages`, `netlify`, `vercel`, plus `s3-clou
 **Three independent facts** `status` opens with:
 
 - **Synced** — the project has a site on a backend (`sync.json` names it per backend: `https://uniweb.app` by default, or `uniweb login --server <url>`), so authors can edit in Uniweb App.
-- **Published** — that backend serves it live (Uniweb Cloud). A publish is recorded in `deploy.yml` under a `host: uniweb` target; where visitors go now (a custom domain) is the backend's answer.
+- **Published** — that backend serves it live (Uniweb Cloud). A publish is recorded in `deploy.yml` under a `host: uniweb` target; where visitors go now (a custom domain) is the backend's answer. A domain the person owns is theirs to connect to the published site, in Uniweb App: no CLI command does it (`add ci --domain` is GitHub Pages').
 - **Deployed** — a build is on another host, by CI or by hand.
 
 A site can be in more than one place. `publish` makes a change live on Cloud, `git push` on a CI-deployed host, `uniweb deploy --target <name>` on a hand-deployed one — each the person's to decide. `status` also lists the services the live site has (`services:` in `site.yml` is the request, not proof).
