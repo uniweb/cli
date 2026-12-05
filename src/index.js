@@ -2470,7 +2470,7 @@ ${colors.bright}Options:${colors.reset}
 Record files keep their \`$uuid\`: it is the record's own id, not a backend's.
 
 To duplicate a project:
-  cp -r my-site my-site-2 && cd my-site-2 && uniweb forget --all
+  cp -R my-site my-site-2 && cd my-site-2 && uniweb forget --all
 `,
     compute: `
 ${colors.cyan}${colors.bright}uniweb compute run${colors.reset} ${colors.dim}— Run a compute function on this machine, under the rules it runs by${colors.reset}
