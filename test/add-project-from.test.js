@@ -2,7 +2,7 @@
  * `uniweb add project <name> --from <path>`: a new project from a copy of one in this workspace.
  *
  * The copy is a new site at its first push and a new foundation at its first release, so it holds
- * nothing that names the original's site (`sync.json`, `deploy.yml`, the backend cache) and its
+ * none of the original site's own state (`sync.json`, `deploy.yml`, `.uniweb/`) and its
  * foundation and packages have names of their own. By hand that was `cp -R`, `forget --all` and six
  * renames, and a rename missed made the copy release into the original's line of versions.
  */
@@ -54,6 +54,8 @@ function syncedProject() {
   writeFileSync(join(site, 'deploy.yml'), 'targets:\n  live:\n    host: uniweb\n')
   mkdirSync(join(site, '.uniweb'))
   writeFileSync(join(site, '.uniweb/backend-cache.json'), '{}')
+  // The record of the original's running dev server: its token stops that server.
+  writeFileSync(join(site, '.uniweb/dev-server.json'), JSON.stringify({ url: 'http://127.0.0.1:5173/', port: 5173, pid: 1, token: 't', startedAt: '' }))
   mkdirSync(join(site, 'records/product'), { recursive: true })
   writeFileSync(join(site, 'records/product/chair.yml'), 'title: Chair\n')
   mkdirSync(join(site, 'node_modules/x'), { recursive: true })
@@ -94,8 +96,9 @@ test('⭐ a copy is a new site and a new foundation, and the original is untouch
   assert.equal(site.dependencies['marketing-src'], undefined)
   assert.match(read(ws, 'marketing-v2/site/site.yml'), /^foundation: marketing-v2-src$/m)
 
-  // A new site: nothing that names the original's, or where it ships.
-  for (const gone of ['site/sync.json', 'site/deploy.yml', 'site/.uniweb/backend-cache.json']) {
+  // A new site: nothing that names the original's, where it ships, or what runs for it here —
+  // `.uniweb/` stays behind whole, its dev server's record with it.
+  for (const gone of ['site/sync.json', 'site/deploy.yml', 'site/.uniweb']) {
     assert.ok(!existsSync(join(ws, 'marketing-v2', gone)), `${gone} is the original's`)
     assert.ok(existsSync(join(ws, 'marketing', gone)), `the original keeps ${gone}`)
   }

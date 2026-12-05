@@ -1090,7 +1090,7 @@ async function addProjectFromCopy(rootDir, name, fromDir, opts, pm, existingName
   }
   log(`  ${colors.dim}Foundation: ${plan.to.foundation}/ (${plan.packages.foundation}), a new foundation named ${plan.foundationName.to}${colors.reset}`)
   log(`  ${colors.dim}Site: ${plan.to.site}/ (${plan.packages.site}), a new site at its first push${colors.reset}`)
-  log(`  ${colors.dim}Not copied: the original's sync.json, deploy.yml and backend cache, node_modules and dist${colors.reset}`)
+  log(`  ${colors.dim}Not copied: the original's sync.json, deploy.yml and .uniweb/ (its caches and dev server record), node_modules and dist${colors.reset}`)
   if (scriptsAdded) reportRootScripts(scriptsAdded)
   if (!opts.dryRun && !plan.resolvesToCopy) {
     log(`${colors.yellow}!${colors.reset} The copied site.yml doesn't name the copy's foundation: set \`foundation: ${plan.packages.foundation}\` in ${plan.to.site}/site.yml.`)

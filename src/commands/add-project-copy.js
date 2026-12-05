@@ -6,8 +6,9 @@
  * `cp -R` and `uniweb forget --all` would make it, and then given names of its own:
  *
  *   - the files of the foundation and the site, without `node_modules`, `dist` or `.git`;
- *   - none of what names the original's site and where it ships: `sync.json`, `deploy.yml` and the
- *     backend cache go, by the functions `forget --all` uses;
+ *   - none of the original site's own state: `sync.json`, `deploy.yml` and `.uniweb/` (its backend
+ *     cache, its dev server's record, what its pulls wrote) stay behind, by the rule a project made
+ *     from a template follows (`INHERITED_STATE`);
  *   - the foundation's `name` in `main.js` becomes the project's, in the original's scope
  *     (`@acme/marketing` → `@acme/marketing-v2`): a copy of the source under the same name would
  *     release into the original's line of versions;
@@ -29,11 +30,9 @@ import { join, relative, resolve, isAbsolute, sep } from 'node:path'
 import { homedir } from 'node:os'
 import yaml from 'js-yaml'
 import { readFoundationName, detectFoundationType } from '@uniweb/build'
-import { forgetSyncStore } from '@uniweb/build/uwx'
-import { forgetDeployYml } from '@uniweb/build/site'
-import { forgetAllBackendCaches } from '../backend/site-sync.js'
 import { discoverFoundations, discoverSites } from '../utils/discover.js'
 import { normalizeFoundationName, writeFoundationName, topLevelNameKeyEnd } from '../utils/foundation-name.js'
+import { INHERITED_STATE } from '../utils/scaffold.js'
 
 /** What a copy leaves behind, at any depth of a package. */
 const NOT_COPIED = new Set(['node_modules', 'dist', '.git'])
@@ -271,14 +270,15 @@ export async function copyProject(rootDir, name, fromDir, { existingNames, taken
   }
   if (dryRun) return { ok: true, plan }
 
-  const keep = (root) => (path) => !relative(root, path).split(sep).some((seg) => NOT_COPIED.has(seg))
+  // ⭐ The site's own state stays behind, `.uniweb/` whole, never copied and then deleted: a copy
+  // made while the original's `uniweb dev` runs would otherwise hold that server's record, and its
+  // `uniweb dev --stop` would stop the original's server.
+  const keep = (root, { site = false } = {}) => (path) => {
+    const segs = relative(root, path).split(sep)
+    return !segs.some((seg) => NOT_COPIED.has(seg)) && !(site && INHERITED_STATE.has(segs[0]))
+  }
   await cp(srcFrom, srcTo, { recursive: true, verbatimSymlinks: true, filter: keep(srcFrom) })
-  await cp(siteFrom, siteTo, { recursive: true, verbatimSymlinks: true, filter: keep(siteFrom) })
-
-  // What names the original's site and where it ships, by the functions `forget --all` uses.
-  forgetSyncStore(siteTo)
-  forgetAllBackendCaches(siteTo)
-  await forgetDeployYml(siteTo)
+  await cp(siteFrom, siteTo, { recursive: true, verbatimSymlinks: true, filter: keep(siteFrom, { site: true }) })
 
   // The foundation's name: the literal main.js holds, else a name where it had none.
   const mainFile = join(srcTo, 'main.js')
