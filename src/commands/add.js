@@ -5,6 +5,7 @@
  *
  * Usage:
  *   uniweb add project [name] [--from <template>]
+ *   uniweb add project <name> --from <path> [--dry-run]   (a copy of a project in this workspace)
  *   uniweb add foundation [name] [--from <template>] [--path <dir>] [--project <name>]
  *   uniweb add site [name] [--from <template>] [--foundation <name>] [--path <dir>] [--project <name>]
  *   uniweb add extension [name] [--from <template>] [--site <name>] [--path <dir>]
@@ -42,6 +43,7 @@ import { registerWorkspacePackage, addRootScripts } from '../utils/config.js'
 import { discoverFoundations, discoverSites } from '../utils/discover.js'
 import { generateStarter, reportStarter } from './starter.js'
 import { addLibrary } from './add-library.js'
+import { sourceOfFrom, copyProject, takenFoundationNames } from './add-project-copy.js'
 import { addLibrarySection } from './add-library-section.js'
 import { writeSection } from '../utils/section-files.js'
 import {
@@ -968,6 +970,20 @@ async function addProject(rootDir, projectName, opts, pm = 'pnpm') {
     }
   }
 
+  // `--from <path>` to a project of this workspace makes a copy of it, not a project from a template.
+  if (opts.from) {
+    const source = sourceOfFrom(opts.from, process.cwd())
+    if (source.kind === 'missing') {
+      error(`No directory at ${opts.from}. Give --from the path of a project in this workspace (./marketing), or a template.`)
+      process.exit(1)
+    }
+    if (source.kind === 'project') {
+      await addProjectFromCopy(rootDir, name, source.dir, opts, pm, existingNames)
+      return
+    }
+    if (source.note) info(source.note)
+  }
+
   const progressCb = (msg) => info(`  ${msg}`)
 
   // Scaffold foundation (folder: src/, package name: <project>-src, name — what
@@ -1039,6 +1055,60 @@ async function addProject(rootDir, projectName, opts, pm = 'pnpm') {
   log('')
   log(
     `Next: ${colors.cyan}${installCmd(pmToInstall(rootDir))} && uniweb dev ${sitePkgName}${colors.reset}`
+  )
+}
+
+/**
+ * `add project <name> --from <path>`: a new project from a copy of one in this workspace — a new site
+ * at its first push and a new foundation at its first release (`./add-project-copy.js`).
+ */
+async function addProjectFromCopy(rootDir, name, fromDir, opts, pm, existingNames) {
+  const from = relative(process.cwd(), fromDir) || '.'
+  const result = await copyProject(rootDir, name, fromDir, {
+    existingNames,
+    taken: await takenFoundationNames(rootDir),
+    dryRun: opts.dryRun
+  })
+  if (!result.ok) {
+    error(result.reason)
+    process.exit(1)
+  }
+  const { plan } = result
+  const scope = /^(@[^/]+)\//.exec(plan.foundationName.to)?.[1]
+  let scriptsAdded = null
+
+  if (opts.dryRun) {
+    info(`Would create project '${name}' at ${name}/, a copy of ${from}/ (dry run: nothing written)`)
+  } else {
+    await registerWorkspacePackage(rootDir, `${name}/src`, { entry: '*/src' })
+    await registerWorkspacePackage(rootDir, `${name}/site`, { entry: '*/site' })
+    const sites = await discoverSites(rootDir)
+    let added = sites.find((s) => s.path === `${name}/site`)
+    if (!added) sites.push((added = { name: plan.packages.site, path: `${name}/site` }))
+    scriptsAdded = await addRootScripts(rootDir, [added], sites, pm)
+    success(`Created project '${name}' at ${name}/, a copy of ${from}/`)
+  }
+  log(`  ${colors.dim}Foundation: ${plan.to.foundation}/ (${plan.packages.foundation}), a new foundation named ${plan.foundationName.to}${colors.reset}`)
+  log(`  ${colors.dim}Site: ${plan.to.site}/ (${plan.packages.site}), a new site at its first push${colors.reset}`)
+  log(`  ${colors.dim}Not copied: the original's sync.json, deploy.yml and backend cache, node_modules and dist${colors.reset}`)
+  if (scriptsAdded) reportRootScripts(scriptsAdded)
+  if (!opts.dryRun && !plan.resolvesToCopy) {
+    log(`${colors.yellow}!${colors.reset} The copied site.yml doesn't name the copy's foundation: set \`foundation: ${plan.packages.foundation}\` in ${plan.to.site}/site.yml.`)
+  }
+  log('')
+  if (plan.synced) {
+    log(`The copy holds ${plan.from.site}/ as its files are here. If the site was edited in Uniweb App since your last \`uniweb pull\` there, pull it and copy again.`)
+    log(`Secrets belong to the original's site: set each again in the new one (\`uniweb site secret\`) before it publishes.`)
+  }
+  if (plan.asksForBackend) {
+    log(`The site asks for the \`backend\` service: its first publish gives it an Application Engine of its own, without the original's members or their data.`)
+  }
+  log(`The data schemas the foundation owns are named by its scope${scope ? ` (${scope})` : ''}, not by the foundation, so both foundations share them.`)
+  log('')
+  log(
+    opts.dryRun
+      ? `To make it: ${colors.cyan}uniweb add project ${name} --from ${opts.from}${colors.reset}`
+      : `Next: ${colors.cyan}${installCmd(pmToInstall(rootDir))} && cd ${name}/site && uniweb push${colors.reset}`
   )
 }
 

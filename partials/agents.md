@@ -143,7 +143,7 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 **1. `uniweb status`.** It says what the site is, where it's synced and live, what changed since this copy last synced, and ends with the commands to run, in order. Run it when you begin, when you return, before push/publish/deploy, and after any refusal. Two things it will not decide for you:
 
 - Never `--force` past a refusal, and leave the person's decisions to them (2.1).
-- A copied site names the original's until `uniweb forget --all`; a copied foundation is the original's until its `name` in `main.js` changes (`uniweb guide ship`).
+- Copy a project with `uniweb add project <new> --from ./<dir>`; a hand copy is the original's site until `forget --all`, its foundation until renamed.
 
 **2. Read the workspace shape** from `pnpm-workspace.yaml` globs:
 

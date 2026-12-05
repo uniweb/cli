@@ -1891,6 +1891,13 @@ ${colors.bright}Common Options:${colors.reset}
   --path <dir>       The folder to put the package in
   --non-interactive  Fail with usage info instead of prompting
 
+${colors.bright}Project Options:${colors.reset}
+  --from <path>      A copy of the project there (./marketing), as a new site
+                     and a new foundation: without its sync.json, deploy.yml,
+                     node_modules or dist, its foundation named for the new
+                     project in the same scope, its packages renamed
+  --dry-run          With --from <path>: say what the copy would be, write nothing
+
 ${colors.bright}Foundation Options:${colors.reset}
   --project <name>   Group under a project directory (co-located layout)
 
@@ -1947,6 +1954,7 @@ GitHub Pages has no preview environment, so it scaffolds a deploy workflow only.
 ${colors.bright}Examples:${colors.reset}
   uniweb add project docs                              # Create docs/src/ + docs/site/
   uniweb add project docs --from academic              # Co-located pair + academic content
+  uniweb add project marketing-v2 --from ./marketing   # A new site and foundation, from a copy
   uniweb add foundation                                # Create ./src/ at root
   uniweb add foundation ui                             # Create ./ui/ — the folder you name
   uniweb add foundation foundations/ui                 # Create ./foundations/ui/
@@ -2469,7 +2477,11 @@ ${colors.bright}Options:${colors.reset}
 
 Record files keep their \`$uuid\`: it is the record's own id, not a backend's.
 
-To duplicate a project:
+To start a new site and foundation from a project in this workspace, which
+makes the copy, forgets the original and renames what it must:
+  uniweb add project my-site-2 --from ./my-site
+
+By hand, or for a project that is its own workspace:
   cp -R my-site my-site-2 && cd my-site-2 && uniweb forget --all
 
 A copy that holds its foundation's source holds the same foundation, and two
@@ -2710,7 +2722,8 @@ ${colors.bright}Create Options:${colors.reset}
   --no-git           Skip git repository initialization
 
 ${colors.bright}Add Subcommands:${colors.reset}
-  add project [name]      Add a co-located foundation + site pair
+  add project [name]      Add a co-located foundation + site pair (--from <template>,
+                          or --from <path> for a copy of a project)
   add foundation [name]   Add a foundation (--from, --path, --project)
   add site [name]         Add a site (--from, --foundation, --path, --project)
   add extension <name>    Add an extension (--from, --site, --path)
