@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-02T03:26:37.136Z",
+  "generatedAt": "2026-12-05T21:18:04.809Z",
   "packages": {
     "@uniweb/agent": {
       "version": "0.1.5"
     },
     "@uniweb/build": {
-      "version": "1.28.0"
+      "version": "1.28.1"
     },
     "@uniweb/content-reader": {
       "version": "1.5.14"
@@ -21,10 +21,10 @@
       "version": "1.0.4"
     },
     "@uniweb/icons": {
-      "version": "1.0.10"
+      "version": "1.1.0"
     },
     "@uniweb/kit": {
-      "version": "1.7.27"
+      "version": "1.8.0"
     },
     "@uniweb/loom": {
       "version": "1.1.3"
@@ -48,7 +48,7 @@
       "version": "1.1.3"
     },
     "@uniweb/sdk": {
-      "version": "1.4.1"
+      "version": "1.4.2"
     },
     "@uniweb/semantic-parser": {
       "version": "1.13.6"
