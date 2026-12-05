@@ -143,7 +143,7 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 **1. `uniweb status`.** It says what the site is, where it's synced and live, what changed since this copy last synced, and ends with the commands to run, in order. Run it when you begin, when you return, before push/publish/deploy, and after any refusal. Two things it will not decide for you:
 
 - Never `--force` past a refusal, and leave the person's decisions to them (2.1).
-- A copied project still carries the original's `sync.json`. `uniweb forget --all` in the copy before its first push, or the push updates the original's site.
+- A copy still names the original's site and foundation: before its first push, `uniweb forget --all` and a new `name` in `main.js` (`uniweb guide ship`).
 
 **2. Read the workspace shape** from `pnpm-workspace.yaml` globs:
 
