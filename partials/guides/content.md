@@ -158,9 +158,9 @@ A tag in markdown — `<strong>`, `<span class=…>`, `<div>` — shows as writt
 
 ### Fenced code
 
-Three uses by info string: `yaml:`/`json:` data (parsed into `content.data.tag`, for a key the component declares — otherwise it stays out of `data` and the dev console says so; still in `sequence`), `md:` a named kind of prose (`content.data.tag = { items, sequence }`; a body with no headings is one titleless item — a callout), and a bare language for a snippet (`content.snippets`, filter by `language`). `<Prose>` highlights snippets and skips tagged blocks.
+Three uses by info string: `yaml:`/`json:` data (parsed into `content.data.tag`, for a key the component declares — otherwise it stays out of `data` and the dev console says so; still in `sequence`), `md:` a named kind of prose (`content.data.tag = { items, sequence }`; a body with no headings is one titleless item — a callout), and a bare language for code: as written in `content.snippets`, for a section that runs it (a site's Loom functions; filter by `language`), and as a `codeBlock` in `sequence`, which `<Prose>` draws highlighted. `<Prose>` skips tagged blocks.
 
-After its language a snippet takes a title and the lines to highlight, counted from 1: ` ```js {title="src/app.js" highlight="2,4-6"} `, or as Docusaurus and Starlight write them, ` ```js title="src/app.js" {2,4-6} `; `filename="…"` too. In `sequence` they are the element's `attrs.title`, `attrs.filename` and `attrs.highlight`; kit draws the title above the block and marks the lines. Anything else after the language (`showLineNumbers`) is left out, and the build names it.
+After its language a code block takes a title and the lines to highlight, counted from 1: ` ```js {title="src/app.js" highlight="2,4-6"} `, or as Docusaurus and Starlight write them, ` ```js title="src/app.js" {2,4-6} `; `filename="…"` too. In `sequence` they are the element's `attrs.title`, `attrs.filename` and `attrs.highlight`; kit draws the title above the block and marks the lines. Anything else after the language (`showLineNumbers`) is left out, and the build names it.
 
 Two tags, not a tag plus a variant: a warning and a note are `md:warning` and `md:note`. The fence takes no params.
 
