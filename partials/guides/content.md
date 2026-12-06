@@ -160,6 +160,8 @@ A tag in markdown — `<strong>`, `<span class=…>`, `<div>` — shows as writt
 
 Three uses by info string: `yaml:`/`json:` data (parsed into `content.data.tag`, for a key the component declares — otherwise it stays out of `data` and the dev console says so; still in `sequence`), `md:` a named kind of prose (`content.data.tag = { items, sequence }`; a body with no headings is one titleless item — a callout), and a bare language for a snippet (`content.snippets`, filter by `language`). `<Prose>` highlights snippets and skips tagged blocks.
 
+After its language a snippet takes a title and the lines to highlight, counted from 1: ` ```js {title="src/app.js" highlight="2,4-6"} `, or as Docusaurus and Starlight write them, ` ```js title="src/app.js" {2,4-6} `; `filename="…"` too. In `sequence` they are the element's `attrs.title`, `attrs.filename` and `attrs.highlight`; kit draws the title above the block and marks the lines. Anything else after the language (`showLineNumbers`) is left out, and the build names it.
+
 Two tags, not a tag plus a variant: a warning and a note are `md:warning` and `md:note`. The fence takes no params.
 
 A ` ```mermaid ` fence is a snippet that a foundation can draw as a diagram, with kit's `Mermaid` (foundation guide). Where it doesn't, or the diagram has a syntax error, the page shows it as code. Check by looking at the page: the build says nothing either way. ` ```mermaid:flow ` keeps the text at `content.data.flow`, for a section that declares `flow` and draws it. Leave colors out of a diagram and it takes the site's, in light and dark; a `fill` you set stays in both, and a pale one leaves its labels unreadable on a dark page.
