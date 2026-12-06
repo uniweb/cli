@@ -1,7 +1,12 @@
 /**
- * SemVer 2.0.0 precedence — how a registry orders a foundation's versions.
+ * How a registry orders a foundation's versions.
  *
- * A pre-release sorts below its release (`1.0.0-rc.1` < `1.0.0`), and build
+ * ⭐ A foundation's version is three numbers, `major.minor.patch` (`isFoundationVersion`).
+ * Pre-releases and build metadata mean nothing for a foundation [Diego, 2026-12-06: "The
+ * concept doesn't have a meaning for us. We are not bound by semver or what happens with
+ * libraries or npm. We are NOT that."]. A version registered with a label before labels were
+ * refused is a version like any other, where SemVer 2.0.0's precedence puts it, so these still
+ * read one in that order: a label sorts below its numbers (`1.0.0-rc.1` < `1.0.0`), and build
  * metadata carries no order (`1.2.0+b` equals `1.2.0`).
  *
  * ⚖️ Not `compareSemver` in `dep-survey.js`: that one reads dependency specs
@@ -25,26 +30,29 @@ export function parseSemver(version) {
 }
 
 /**
- * The next version above `version` on its own line — what `--bump` releases under
- * when the registry already holds the local version with other code.
+ * Whether `version` is a foundation's version: three numbers, `major.minor.patch`, with
+ * no label (`1.0.0-beta.1`) and no build metadata (`1.0.0+b`).
  *
- * A release gets its next patch (`1.4.2` → `1.4.3`); a pre-release its next
- * pre-release (`2.0.0-beta.3` → `2.0.0-beta.4`, `1.0.0-rc` → `1.0.0-rc.0`), so a bump
- * nobody chose never promotes a beta line to a release. Build metadata is dropped: it
- * carries no order, so it could not make a version newer.
+ * @param {unknown} version
+ * @returns {boolean}
+ */
+export function isFoundationVersion(version) {
+  const v = parseSemver(version)
+  return Boolean(v) && !v.pre.length && version === `${v.major}.${v.minor}.${v.patch}`
+}
+
+/**
+ * The next version above `version` — what changed code under a registered version, and
+ * `--bump`, release under: its next patch, three numbers (`1.4.2` → `1.4.3`). A version
+ * registered with a label before labels were ruled out gets the next patch of its numbers
+ * (`2.0.0-beta.3` → `2.0.1`), which every order puts above it.
  *
  * @param {string} version
- * @returns {string|null} null when `version` is not SemVer
+ * @returns {string|null} null when `version` is not a version at all
  */
 export function nextVersionAbove(version) {
   const v = parseSemver(version)
-  if (!v) return null
-  if (!v.pre.length) return `${v.major}.${v.minor}.${v.patch + 1}`
-  const pre = [...v.pre]
-  const last = pre.length - 1
-  if (/^\d+$/.test(pre[last])) pre[last] = String(BigInt(pre[last]) + 1n)
-  else pre.push('0')
-  return `${v.major}.${v.minor}.${v.patch}-${pre.join('.')}`
+  return v ? `${v.major}.${v.minor}.${v.patch + 1}` : null
 }
 
 /**

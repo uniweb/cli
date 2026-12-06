@@ -3,12 +3,11 @@
  * `status` and `dev`.
  *
  * ⭐ WHAT A PUBLISH DELIVERS IS THE BACKEND'S CHOICE, READ, NEVER WORKED OUT HERE. For a foundation
- * a site names by catalog ref, a publish, from the app or the CLI, delivers the newest release of
+ * a site names by catalog ref, a publish, from the app or the CLI, delivers the newest version of
  * the named version's major whose code is stored, and the named version when there is none
  * (backend, 2026-12-06; measured from the CLI the same day). A major is the site owner's consent: a
- * site moves to another only when `site.yml` names it, and a site that names a pre-release follows
- * nothing newer. `site.yml` keeps naming its version: it records what the site's content was
- * composed with. The backend names its choice, in a publish's reply (`delivered_foundation`) and in
+ * site moves to another only when `site.yml` names it. `site.yml` keeps naming its version: it
+ * records what the site's content was composed with. The backend names its choice, in a publish's reply (`delivered_foundation`) and in
  * the site's status (`publish_foundations`).
  */
 

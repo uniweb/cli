@@ -317,7 +317,7 @@ test(
 )
 
 test(
-  'a registered version that is not SemVer: changed code is refused, and it says why',
+  'a registered version that is not a version: changed code is refused, and it says why',
   withWorkspace('build-7', async (fx) => {
     const { res, said, pkgText, registered } = await run(fx, {
       args: ['--non-interactive'],
@@ -325,7 +325,7 @@ test(
     })
     assert.equal(res.proceed, false)
     assert.equal(res.refused, true)
-    assert.match(said.err.join('\n'), /not a SemVer version/)
+    assert.match(said.err.join('\n'), /the registered build-7 is not a version to count up from/)
     assert.deepEqual(registered, [])
     assert.equal(pkgText, fx.pkgText)
   })
@@ -411,25 +411,25 @@ test(
   })
 )
 
-test('a release passes releases only: a pre-release being tried on its major does not stop a fix', async () => {
-  const registry = { '1.4.2': 'sha256:not-the-local-code', '1.5.0-rc.1': 'sha256:trial' }
-  // A new release below the pre-release goes out as it stands.
-  await inWorkspace('1.4.3', async (fx) => {
-    const { res, registered } = await run(fx, { args: ['--non-interactive'], registry })
-    assert.equal(res.proceed, true)
-    assert.deepEqual(registered, ['1.4.3'])
-  })
-  // Changed code under the newest release goes out as its next patch, not the next pre-release.
-  await inWorkspace('1.4.2', async (fx) => {
-    const { res } = await run(fx, { args: ['--non-interactive'], registry })
-    assert.equal(res.bumped, '1.4.3')
-  })
-  // And a pre-release passes the newest version of its major.
-  await inWorkspace('1.5.0-rc.1', async (fx) => {
-    const { res } = await run(fx, { args: ['--non-interactive'], registry: { ...registry, '1.5.0-rc.1': 'sha256:not-the-local-code' } })
-    assert.equal(res.bumped, '1.5.0-rc.2')
-  })
-})
+test(
+  'a version registered with a label before labels were refused is passed like any other, by three numbers',
+  async () => {
+    const registry = { '1.4.2': 'sha256:one', '1.5.0-rc.1': 'sha256:not-the-local-code' }
+    // Changed code under it goes out as the next patch, three numbers, above it.
+    await inWorkspace('1.5.0-rc.1', async (fx) => {
+      const { res, registered } = await run(fx, { args: ['--non-interactive'], registry })
+      assert.equal(res.bumped, '1.5.1')
+      assert.deepEqual(registered, ['1.5.1'])
+    })
+    // A copy on 1.4.x is behind it, as behind any newer version of its major.
+    await inWorkspace('1.4.3', async (fx) => {
+      const { res, said, registered } = await run(fx, { args: ['--non-interactive'], registry })
+      assert.equal(res.refused, true)
+      assert.match(said.err.join('\n'), /holds .* 1\.5\.0-rc\.1, newer than your 1\.4\.3/)
+      assert.deepEqual(registered, [])
+    })
+  }
+)
 
 test(
   'CONTROL: a backend that cannot say what a major holds weighs the copy against the newest registered',

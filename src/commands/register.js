@@ -117,6 +117,7 @@ import {
 import { isNonInteractive, getCliPrefix } from '../utils/interactive.js'
 import { checkFlags } from '../utils/flag-guard.js'
 import { breaksMajorLines } from '../utils/major-refusal.js'
+import { isFoundationVersion, parseSemver } from '../utils/semver-precedence.js'
 
 const colors = {
   reset: '\x1b[0m',
@@ -891,6 +892,32 @@ export function foundationNeedsBuild(targetDir) {
   return { needs: false }
 }
 
+/**
+ * Why a foundation's `package.json` version can't be registered, or null when it can: a
+ * foundation's version is three numbers, `major.minor.patch`, with no label and no build
+ * metadata [Diego, 2026-12-06: "The concept doesn't have a
+ * meaning for us. We are not bound by semver or what happens with libraries or npm. We are NOT
+ * that."]. A package.json with no version is left to the build and the registry, as before.
+ *
+ * @param {string} dir - the foundation's directory
+ * @returns {{ head: string, fix: string }|null}
+ */
+export function foundationVersionProblem(dir) {
+  let version
+  try {
+    version = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))?.version
+  } catch {
+    return null
+  }
+  if (typeof version !== 'string' || !version || isFoundationVersion(version)) return null
+  const v = parseSemver(version)
+  const example = v ? `${v.major}.${v.minor}.${v.patch}` : '1.0.0'
+  return {
+    head: `The foundation's version, ${version}, is not three numbers: a foundation's version is major.minor.patch, with no label.`,
+    fix: `Set "version" in the foundation's package.json to one, such as ${example}, then run the command again.`
+  }
+}
+
 export async function register(args = []) {
   // See utils/flag-guard.js — an unrecognized flag is invisible to a
   // literal scan, so it silently keeps the default (production, for --backend).
@@ -995,6 +1022,15 @@ async function runRegister(args = []) {
     }
   } else {
     if (!(await settleFoundationName(targetDir, { args, isPreview }))) {
+      return { exitCode: 2 }
+    }
+    // ⭐ A foundation's version is three numbers, `major.minor.patch`: a label such as
+    // `1.0.0-beta.1` means nothing for a foundation [Diego, 2026-12-06], and the registry
+    // refuses one. Said before anything is built.
+    const versionProblem = foundationVersionProblem(targetDir)
+    if (versionProblem) {
+      error(versionProblem.head)
+      log(`  ${versionProblem.fix}`)
       return { exitCode: 2 }
     }
     // ⭐ BEFORE THE BUILD, so the build embeds the name the foundation registers as.

@@ -35,6 +35,18 @@ test('a version that opens a new major says other sites stay on theirs', async (
   )
 })
 
+test("a version that isn't three numbers stops the push and publish that would release it", async () => {
+  const labelled = await localFoundationCheck(local('2.1.0-beta.1'), '@acme/base', catalog(twoMajors))
+  assert.equal(labelled.state, 'blocking')
+  assert.equal(
+    labelled.summary,
+    "The foundation's version, 2.1.0-beta.1, is not three numbers: a push or publish stops until its package.json names one, major.minor.patch."
+  )
+  // Behind its major, the way on is a pull or `--bump`, which replace the version: said as that.
+  const behind = await localFoundationCheck(local('2.0.0-beta.1'), '@acme/base', catalog(twoMajors))
+  assert.match(behind.summary, /^The registry holds foundation 2\.0\.0, newer than your 2\.0\.0-beta\.1/)
+})
+
 test('a name the registry does not hold, and a registered version with no build to compare, say nothing', async () => {
   assert.equal(await localFoundationCheck(local('1.0.0'), '@acme/base', catalog({})), null)
   assert.equal(await localFoundationCheck(local('1.4.2'), '@acme/base', catalog(twoMajors)), null)

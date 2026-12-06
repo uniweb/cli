@@ -1,8 +1,10 @@
 /**
  * A registry holding the versions given, each with its digest, answering the two reads the CLI
- * makes of it as the backend does (backend, 2026-12-06): the newest version by SemVer precedence
- * (`readFoundationLatest`), and for one major its newest release and its newest version counting
- * pre-releases, `{ major }` alone when the major holds none (`readFoundationMajor`).
+ * makes of it as the registry answers them (since 2026-12-06): the newest version by SemVer
+ * precedence (`readFoundationLatest`), and for one major its newest version as `newest_release`,
+ * `{ major }` alone when the major holds none (`readFoundationMajor`). A version registered with a
+ * label before labels were refused is a version like any other, where that order puts it
+ * (`1.3.0-rc.1` below `1.3.0`), in both.
  *
  * `only` limits both reads to one name, as a catalog that holds no other.
  */
@@ -28,9 +30,8 @@ export function catalog(versions, { only } = {}) {
     async readFoundationMajor(name, major) {
       if (!holds(name)) return null
       const ofMajor = all.filter((e) => parseSemver(e.version)?.major === major)
-      const release = newest(ofMajor.filter((e) => !parseSemver(e.version).pre.length))
-      const any = newest(ofMajor)
-      return { major, ...(release && { newest_release: release }), ...(any && { newest: any }) }
+      const top = newest(ofMajor)
+      return { major, ...(top && { newest_release: top }) }
     }
   }
 }

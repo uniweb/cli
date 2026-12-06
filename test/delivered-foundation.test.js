@@ -1,8 +1,8 @@
 /**
  * What the CLI says of the foundation version a publish delivers.
  *
- * A publish, from either door, delivers the newest release of the named version's major whose code
- * is stored, and the named version otherwise; a site that names a pre-release follows nothing newer.
+ * A publish, from either door, delivers the newest version of the named version's major whose code
+ * is stored, and the named version otherwise.
  * The backend chooses and says: `delivered_foundation` in the publish reply, `publish_foundations` in
  * the site's status. The CLI reads that choice and never works it out, and the site keeps naming its
  * version.
@@ -45,30 +45,7 @@ test('⭐ status reads what a publish delivers from the backend, and says why a 
   assert.deepEqual(major.lines, ['A publish delivers 1.2.1, the newest 1.x release (site.yml names 1.0.0).'])
   assert.deepEqual(major.detail, { named: '@acme/fnd@1.0.0', delivers: '@acme/fnd@1.2.1', live: '@acme/fnd@1.2.1', latest: '2.0.0' })
 
-  // A site that names a pre-release follows nothing newer, the release after it included.
-  const trial = catalogFoundationCheck({
-    named: '@acme/fnd@1.3.0-rc.1',
-    latest: '1.3.0',
-    publishFoundations: choice('@acme/fnd@1.3.0-rc.1', '@acme/fnd@1.3.0-rc.1'),
-    live: '@acme/fnd@1.3.0-rc.1'
-  })
-  assert.equal(trial.state, 'attention')
-  assert.equal(
-    trial.summary,
-    'The site names a pre-release (1.3.0-rc.1), and a publish delivers it and nothing newer: name a release in site.yml for the site to take each new 1.x release.'
-  )
-
-  // Said first, with a newer major registered as well.
-  const trialAndMajor = catalogFoundationCheck({
-    named: '@acme/fnd@1.3.0-rc.1',
-    latest: '2.0.0',
-    publishFoundations: choice('@acme/fnd@1.3.0-rc.1', '@acme/fnd@1.3.0-rc.1'),
-    live: '@acme/fnd@1.3.0-rc.1'
-  })
-  assert.equal(trialAndMajor.summary, trial.summary)
-  assert.deepEqual(trialAndMajor.lines, ['A newer major of the foundation (2.0.0) is registered: the site moves to it only when site.yml names it.'])
-
-  // A newer release of the major is delivered once its code is stored.
+  // A newer version of the major is delivered once its code is stored.
   const uploading = catalogFoundationCheck({
     named: '@acme/fnd@1.0.0',
     latest: '1.3.0',
@@ -99,8 +76,7 @@ test('⭐ status reads what a publish delivers from the backend, and says why a 
   assert.equal(current.state, 'ok')
   assert.equal(current.summary, 'A publish delivers 1.2.1, the newest 1.x release (site.yml names 1.0.0).')
 
-  // A site that names the newest version, and one that names the newest release while a pre-release
-  // of its major is being tried elsewhere.
+  // A site that names the newest version.
   const latest = catalogFoundationCheck({
     named: '@acme/fnd@1.2.1',
     latest: '1.2.1',
@@ -109,14 +85,6 @@ test('⭐ status reads what a publish delivers from the backend, and says why a 
   })
   assert.equal(latest.state, 'ok')
   assert.equal(latest.summary, 'The site names the latest version of its foundation (1.2.1).')
-  const tried = catalogFoundationCheck({
-    named: '@acme/fnd@1.2.1',
-    latest: '1.3.0-rc.1',
-    publishFoundations: choice('@acme/fnd@1.2.1', '@acme/fnd@1.2.1'),
-    live: '@acme/fnd@1.2.1'
-  })
-  assert.equal(tried.state, 'ok')
-  assert.equal(tried.summary, 'The site names the newest release of its foundation (1.2.1).')
 })
 
 test('with no choice to read, status says what is registered and nothing about what a publish does', () => {

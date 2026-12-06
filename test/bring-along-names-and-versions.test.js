@@ -222,5 +222,5 @@ test('a version equal in precedence (build metadata only) is the registered one 
 test('CONTROL: a greater version is still released as a new version', async () => {
   const { res, said } = await run(workspace({ name: '@acme/base', version: '1.5.0' }), registered('1.4.2'))
   assert.equal(res.proceed, true)
-  assert.match(said.info.join('\n'), /new version; the newest 1\.x release registered is 1\.4\.2/)
+  assert.match(said.info.join('\n'), /new version; the newest 1\.x version registered is 1\.4\.2/)
 })

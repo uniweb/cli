@@ -79,7 +79,7 @@ import {
   nextVersionAbove,
   parseSemver
 } from '../utils/semver-precedence.js'
-import { newestOfLine, versionToPass } from '../utils/major-line.js'
+import { versionToPass } from '../utils/major-line.js'
 
 /**
  * Resolve the site's LOCAL foundation — the one publish should bring along — or
@@ -288,15 +288,14 @@ export function forwardedFlags(args) {
  *
  * ⭐ WEIGHED AGAINST ITS OWN MAJOR. The registry orders versions within their major and leaves
  * old majors open (backend, 2026-12-06), so `toPass` is the registered version the local one
- * must pass to be new (`utils/major-line.js`): the newest release of its major for a release,
- * its newest version for a pre-release, and the newest registered for a version that opens a
- * major (`opens`), or when the backend cannot say what a major holds. `held` is the version a
- * run that releases nothing binds the site to: `toPass`, else the newest of the major.
+ * must pass to be new (`utils/major-line.js`): the newest of its major, else the newest
+ * registered, for a version that opens a major (`opens`) or when the backend cannot say what a
+ * major holds. It is also the version a run that releases nothing binds the site to.
  *
  * @param {{ readFoundationLatest: Function, readFoundationMajor: Function }} client
  * @param {string} scopedName
  * @param {string|null} version - the local version
- * @returns {Promise<{ toPass: object|null, held: object, opens: boolean }|null>}
+ * @returns {Promise<{ toPass: object, opens: boolean }|null>}
  */
 export async function registeredFor(client, scopedName, version) {
   const reg = await client.readFoundationLatest(scopedName)
@@ -304,18 +303,14 @@ export async function registeredFor(client, scopedName, version) {
   const major = parseSemver(version)?.major
   const line = major === undefined ? null : await client.readFoundationMajor(scopedName, major)
   const toPass = versionToPass(version, line, { version: reg.latest_version, digest: reg.digest })
-  return {
-    toPass,
-    held: toPass ?? newestOfLine(line),
-    opens: Boolean(line) && !line.newest && !line.newest_release
-  }
+  return { toPass, opens: Boolean(line) && !line.newest_release }
 }
 
 /** How a message names the version to pass: the newest of the local version's major, or the newest registered. */
-function passPhrase(toPass, version) {
-  if (toPass.major === null) return `registered latest is ${toPass.version}`
-  const kind = parseSemver(version)?.pre.length ? 'version' : 'release'
-  return `the newest ${toPass.major}.x ${kind} registered is ${toPass.version}`
+function passPhrase(toPass) {
+  return toPass.major === null
+    ? `registered latest is ${toPass.version}`
+    : `the newest ${toPass.major}.x version registered is ${toPass.version}`
 }
 
 export async function bringFoundationAlong({
@@ -479,7 +474,7 @@ async function bringLocalCodeAlong({
     try {
       return releaseFoundation(local, args, cliBin, say, client?.origin)
     } catch (err) {
-      const reg = registered ? { latest_version: registered.held.version } : null
+      const reg = registered ? { latest_version: registered.toPass.version } : null
       throw await explainReleaseFailure(err, { client, local, reg, verb })
     }
   }
@@ -506,21 +501,21 @@ async function bringLocalCodeAlong({
   }
 
   // ⭐ WEIGHED AGAINST ITS OWN MAJOR (`registeredFor`): `toPass` is the registered version
-  // this copy's must pass to be new, and `held` the one a run that releases nothing binds
-  // the site to. ⛔ Until 2026-12-06 both were the newest version of any major: a fix to
+  // this copy's must pass to be new, and the one a run that releases nothing binds the site
+  // to. ⛔ Until 2026-12-06 both were the newest version of any major: a fix to
   // `1.x` after `2.0.0` stopped as "a release this copy does not have", `--bump` released
   // the `1.x` code as `2.0.1`, and `--no-release` bound the site to `2.0.0`.
-  const { toPass, held, opens } = registered
+  const { toPass, opens } = registered
   // The ref for a run that releases NOTHING — the version the catalog actually holds,
   // which is not always the local one. ⚠️ `pinnedRef()` reads the LOCAL package.json,
   // so on a bumped-but-unreleased foundation it names a version nobody can serve. Any
   // branch that skips a release must bind to this instead.
-  const heldRef = scopedName ? `${scopedName}@${held.version}` : null
+  const heldRef = scopedName ? `${scopedName}@${toPass.version}` : null
 
-  // The next version above the registered one — what changed code is released under
-  // when the local version is taken. Null when the registered version is not SemVer,
-  // and then there is nothing to count up from.
-  const bumpTo = nextVersionAbove(held.version)
+  // The next version above the registered one, three numbers — what changed code is
+  // released under when the local version is taken. Null only when the registry answers
+  // with something that is not a version, and then there is nothing to count up from.
+  const bumpTo = nextVersionAbove(toPass.version)
 
   // Write it into package.json, then release. `register` rebuilds on its own when the
   // built schema's version no longer matches package.json, so the release carries it.
@@ -532,10 +527,10 @@ async function bringLocalCodeAlong({
   const releaseAsNext = async (why, { optOut = false } = {}) => {
     if (!bumpTo) {
       say.err(
-        `Cannot release ${label} under a new version: the registered ${held.version} is not a SemVer version.`
+        `Cannot release ${label} under a new version: the registered ${toPass.version} is not a version to count up from.`
       )
       say.dim(
-        `Nothing was sent. Set a version above it in the ${kind}'s package.json, then re-run \`uniweb ${verb}\`; or \`uniweb ${verb} --no-release\` sends content bound to the released ${held.version}.`
+        `Nothing was sent. Set a version above it in the ${kind}'s package.json, then re-run \`uniweb ${verb}\`; or \`uniweb ${verb} --no-release\` sends content bound to the released ${toPass.version}.`
       )
       return { released: false, proceed: false, refused: true, ref: null }
     }
@@ -552,7 +547,7 @@ async function bringLocalCodeAlong({
   buildFoundation(local, cliBin)
   const localDigest = computeFoundationDigest(join(local.dir, 'dist'))
 
-  if (toPass?.digest && localDigest && toPass.digest === localDigest) {
+  if (toPass.digest && localDigest && toPass.digest === localDigest) {
     say.dim(
       `${Kind}  : ${label} — unchanged since release (digest matches); nothing to release.`
     )
@@ -560,9 +555,8 @@ async function bringLocalCodeAlong({
   }
 
   // A different version locally.
-  if (local.version && local.version !== toPass?.version) {
-    // Nothing to pass is a release into a major that holds only pre-releases: a new one.
-    const order = toPass ? compareSemverPrecedence(local.version, toPass.version) : 1
+  if (local.version && local.version !== toPass.version) {
+    const order = compareSemverPrecedence(local.version, toPass.version)
     // Equal in precedence (build metadata apart) is the registered version itself, and
     // is treated as it, below.
     if (order !== 0) {
@@ -571,7 +565,7 @@ async function bringLocalCodeAlong({
         // return the bumped-but-unreleased `local.version` here — a ref no deployment
         // can serve, which is the very failure this flag must not create.
         say.info(
-          `Keeping the released ${kind} ${held.version} — local ${local.version} not released (\`--no-release\`).`
+          `Keeping the released ${kind} ${toPass.version} — local ${local.version} not released (\`--no-release\`).`
         )
         return { released: false, proceed: true, ref: heldRef }
       }
@@ -602,20 +596,20 @@ async function bringLocalCodeAlong({
           say.dim(`  • \`uniweb ${verb} --bump\` — releases your code as ${bumpTo}, above it`)
         }
         say.dim(
-          `  • \`uniweb ${verb} --no-release\` — sends content bound to the released ${held.version}`
+          `  • \`uniweb ${verb} --no-release\` — sends content bound to the released ${toPass.version}`
         )
         return { released: false, proceed: false, refused: true, ref: null }
       }
 
-      // Newer than anything registered — a new version, released as it stands. Not
-      // SemVer (`order === null`) — nothing to compare, so the same, and the registry
-      // decides; `register` prints its answer if it is a no.
+      // Newer than what it must pass — a new version, released as it stands. Not a version
+      // at all (`order === null`): nothing to compare, so the same, and `register` refuses
+      // it, as it refuses a label (`1.0.0-beta.1`), saying what to write instead.
       say.info(
         order === null
           ? `Releasing the ${kind} ${label} (registered latest is ${toPass.version})…`
           : opens
             ? `Releasing the ${kind} ${label}, the first of a new major (registered latest is ${toPass.version}) — other sites stay on theirs until they name ${parseSemver(local.version).major}.x…`
-            : `Releasing the ${kind} ${label} (new version${toPass ? `; ${passPhrase(toPass, local.version)}` : ''})…`
+            : `Releasing the ${kind} ${label} (new version; ${passPhrase(toPass)})…`
       )
       return {
         released: await release(),
@@ -631,7 +625,7 @@ async function bringLocalCodeAlong({
     // be sure the registered version matches local. Offer to re-deliver.
     if (noRelease) {
       say.info(
-        `Keeping the released ${kind} ${held.version} — nothing released (\`--no-release\`).`
+        `Keeping the released ${kind} ${toPass.version} — nothing released (\`--no-release\`).`
       )
       return { released: false, proceed: true, ref: heldRef }
     }
@@ -663,7 +657,7 @@ async function bringLocalCodeAlong({
   // the change is released under the next one.
   if (noRelease) {
     say.info(
-      `Keeping the released ${kind} ${held.version} — your local changes are not released (\`--no-release\`).`
+      `Keeping the released ${kind} ${toPass.version} — your local changes are not released (\`--no-release\`).`
     )
     return { released: false, proceed: true, ref: heldRef }
   }

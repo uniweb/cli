@@ -759,17 +759,16 @@ export class BackendClient {
 
   /**
    * GET /dev/registry/{scope}/{name}/major/{major} → what a new version of that major must pass, as
-   * the registry orders versions (backend, 2026-12-06): `newest_release`, the major's newest release,
-   * which a new release must be greater than, and `newest`, its newest version counting
-   * pre-releases, which a new pre-release must be greater than. Each is `{ version, digest }`, absent
-   * when the major holds none; with neither, a version registered into the major opens it.
+   * the registry orders versions (backend, 2026-12-06): `newest_release`, `{ version, digest }`, the
+   * major's newest version, which a new one must be greater than. Absent when the major holds none,
+   * and then a version registered into the major opens it.
    *
    * Null on any other answer, and the caller weighs a version against the newest registered instead
    * (`readFoundationLatest`), as it did before majors were ordered. ⛔ A backend that cannot be
    * reached is not an answer: that throws `BackendUnreachableError`.
    * @param {string} scopedName
    * @param {number} major
-   * @returns {Promise<{ major: number, newest_release?: object, newest?: object }|null>}
+   * @returns {Promise<{ major: number, newest_release?: object }|null>}
    */
   async readFoundationMajor(scopedName, major) {
     const m = /^@([^/]+)\/([^@/]+)/.exec(String(scopedName || ''))
