@@ -115,7 +115,8 @@ test('the message names the verb the user actually ran', async () => {
         readFoundationLatest: async () => ({
           latest_version: '1.4.2',
           digest: 'sha256:something-else'
-        })
+        }),
+        readFoundationMajor: majorReads({ '1.4.2': 'sha256:something-else' })
       },
       siteDir: site,
       siteYml: { foundation: 'src' },
@@ -166,9 +167,7 @@ function divergedWorkspace() {
   return { ws, site, cliBin }
 }
 
-const registeredWith = (digest) => ({
-  readFoundationLatest: async () => ({ latest_version: '1.4.2', digest })
-})
+const registeredWith = (digest) => catalog({ '1.4.2': digest })
 
 async function runCase(args, { digest = 'sha256:something-else' } = {}) {
   const { ws, site, cliBin } = divergedWorkspace()
@@ -244,6 +243,7 @@ test('CONTROL: an UNVERIFIABLE digest still proceeds non-interactively', async (
 import { readFileSync as readSrc, readdirSync } from 'node:fs'
 import { dirname, join as joinPath } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { catalog, majorReads } from './helpers/catalog.js'
 
 /** The text of a call's or literal's braces from `from`, by brace balance. */
 function callArgOf(text, from) {
@@ -378,7 +378,7 @@ test('--no-release binds to the RELEASED version, never a bumped-but-unreleased 
   writeFileSync(cliBin, 'process.exit(0)\n')
   try {
     const res = await bringFoundationAlong({
-      client: { readFoundationLatest: async () => ({ latest_version: '1.4.2', digest: 'sha256:x' }) },
+      client: catalog({ '1.4.2': 'sha256:x' }),
       siteDir: site,
       siteYml: { foundation: 'src' },
       args: ['--no-release'],

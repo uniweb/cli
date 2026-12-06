@@ -79,17 +79,17 @@ test('⭐ a backend that does not say where it is served — said, and nothing s
   }
 })
 
-test('⭐ previews the code a publish delivers: a newer patch of the named version, the backend\'s choice', async () => {
+test('⭐ previews the code a publish delivers: a newer release of the named major, the backend\'s choice', async () => {
   const dir = site()
   try {
-    const status = { publish_foundations: [{ named: REF, delivered: '@acme/fnd@1.0.3' }] }
+    const status = { publish_foundations: [{ named: REF, delivered: '@acme/fnd@1.2.0' }] }
     const client = clientAnswering(REPLY, ORIGIN, { status })
     const asked = await readSitePreview({ siteDir: dir, args: ARGS, client })
     // Read for the delivered version; the answer still names site.yml's ref, the one the dev server honors.
-    assert.deepEqual(client.asked, [['SITE', '@acme/fnd@1.0.3', '@acme']])
+    assert.deepEqual(client.asked, [['SITE', '@acme/fnd@1.2.0', '@acme']])
     assert.equal(asked.preview.foundation.ref, REF)
     assert.equal(asked.preview.foundation.url, REPLY.module_url)
-    assert.equal(asked.delivered, '@acme/fnd@1.0.3')
+    assert.equal(asked.delivered, '@acme/fnd@1.2.0')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

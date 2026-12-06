@@ -4,9 +4,9 @@
  *
  * Such a site has no build of its foundation, and a build does not turn a ref into a URL: where a
  * version is served is the backend's to say. ⭐ And so is which version: a publish delivers the
- * newest registered patch of the named version that changes only code (backend, 2026-12-05), and
- * the site's status names that choice (`publish_foundations`). The preview runs that code, so it
- * shows what a publish would put live. So the dev server is handed the backend's answer, read
+ * newest release of the named version's major (backend, 2026-12-06), and the site's status names
+ * that choice (`publish_foundations`). The preview runs that code, so it shows what a publish would
+ * put live. So the dev server is handed the backend's answer, read
  * for it here through the site — the route push and pull read the version's section types from
  * (`client.readRegisteredFoundation`) — and passed on in `UNIWEB_PREVIEW` (`@uniweb/build/site`'s
  * `preview.js` has the contract). The backend it names is also where the site's kept media URLs are

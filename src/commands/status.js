@@ -66,9 +66,9 @@ import { blueprintCheck } from '../backend/blueprint-reach.js'
 import { probePull } from './pull.js'
 import { readOrgFlag } from '../utils/args.js'
 import { listSyncedBackends, readBackendState } from '@uniweb/build/uwx'
-import { resolveLocalFoundation, foundationScopedName } from '../backend/foundation-bring-along.js'
+import { resolveLocalFoundation, foundationScopedName, registeredFor } from '../backend/foundation-bring-along.js'
 import { computeFoundationDigest } from '../utils/code-upload.js'
-import { compareSemverPrecedence } from '../utils/semver-precedence.js'
+import { compareSemverPrecedence, parseSemver } from '../utils/semver-precedence.js'
 import { deliveredClause } from '../utils/delivered-foundation.js'
 import { checkFlags } from '../utils/flag-guard.js'
 import { isExpired, readRegistryAuth } from '../utils/registry-auth.js'
@@ -1178,22 +1178,9 @@ async function foundationCheck(siteDir, siteYml, client, siteState = null) {
   const local = resolveLocalFoundation(siteDir, siteYml)
   const name = (local && (await foundationScopedName(local.dir))) || fndScope
   if (!name) return null
+  if (local?.dir) return localFoundationCheck(local, name, client)
   const latest = await client.readFoundationLatest(name)
   if (!latest?.latest_version) return null
-  if (local?.dir) {
-    const digest = latest.digest ? computeFoundationDigest(join(local.dir, 'dist')) : null
-    if (!digest) return null // not built, or the registry keeps no digest: nothing to compare
-    if (digest === latest.digest) return { id: 'app.foundation', state: 'ok', summary: 'The foundation matches its registered version.' }
-    if (compareSemverPrecedence(local.version, latest.latest_version) === -1) {
-      return {
-        id: 'app.foundation',
-        state: 'blocking',
-        summary: `The registry holds foundation ${latest.latest_version}, newer than your ${local.version} — a push or publish stops until you pull that change, or pass --bump to release yours above it.`,
-        blocks: ['push', 'publish']
-      }
-    }
-    return { id: 'app.foundation', state: 'attention', summary: "The foundation's code changed since it was registered — the next push or publish releases it as the next version." }
-  }
   if (!fndVersion) return null
   const site = siteState ? (await Promise.resolve(siteState).catch(() => null))?.site : null
   return catalogFoundationCheck({
@@ -1205,18 +1192,59 @@ async function foundationCheck(siteDir, siteYml, client, siteState = null) {
 }
 
 /**
+ * `app.foundation` for a foundation in the project: what the next push or publish does with it,
+ * weighed as they weigh it, against its own major (`registeredFor`). A newer major registered stops
+ * nothing, since old majors stay open; a newer version of its own major stops both.
+ *
+ * @param {{ dir: string, version: string|null }} local
+ * @param {string} name - its scoped name
+ * @param {{ readFoundationLatest: Function, readFoundationMajor: Function }} client
+ */
+export async function localFoundationCheck(local, name, client) {
+  const registered = await registeredFor(client, name, local.version)
+  if (!registered) return null
+  const { toPass, opens } = registered
+  const order = toPass ? compareSemverPrecedence(local.version, toPass.version) : 1
+  if (order === -1) {
+    return {
+      id: 'app.foundation',
+      state: 'blocking',
+      summary: `The registry holds foundation ${toPass.version}, newer than your ${local.version} — a push or publish stops until you pull that change, or pass --bump to release yours above it.`,
+      blocks: ['push', 'publish']
+    }
+  }
+  if (order === 1) {
+    return {
+      id: 'app.foundation',
+      state: 'attention',
+      summary: opens
+        ? `The foundation's ${local.version} opens a new major: the next push or publish releases it, and other sites stay on theirs until they name ${parseSemver(local.version).major}.x.`
+        : `The foundation's ${local.version} is not registered yet: the next push or publish releases it.`
+    }
+  }
+  // The registered version itself, or one that is not SemVer: its code decides.
+  const dist = join(local.dir, 'dist')
+  const digest = toPass.digest && existsSync(dist) ? computeFoundationDigest(dist) : null
+  if (!digest) return null // not built, or the registry keeps no digest: nothing to compare
+  if (digest === toPass.digest) return { id: 'app.foundation', state: 'ok', summary: 'The foundation matches its registered version.' }
+  return { id: 'app.foundation', state: 'attention', summary: "The foundation's code changed since it was registered — the next push or publish releases it as the next version." }
+}
+
+/**
  * What status says of a foundation the site names by catalog ref, as a clone's is.
  *
  * ⭐ WHAT A PUBLISH DELIVERS IS THE BACKEND'S CHOICE, READ, NEVER WORKED OUT HERE
  * (`utils/delivered-foundation.js`). The site's status names that choice for each foundation the
- * backend's copy of the site names (`publish_foundations`). So a newer version waits for
- * `site.yml` only when a publish would not take it, and where the status names no choice (a
- * backend that does not report one, or a version its copy of the site doesn't name yet), status
- * says what is registered and nothing more.
+ * backend's copy of the site names (`publish_foundations`): the newest release of the named major.
+ * What status adds is why a newer version registered is not that choice, each reason from the rule
+ * the choice follows: another major waits for `site.yml` to name it, a site that names a
+ * pre-release follows nothing newer, and a release is delivered once its code is stored. Where the
+ * status names no choice (a backend that does not report one, or a version its copy of the site
+ * doesn't name yet), status says what is registered and nothing more.
  *
  * @param {object} p
  * @param {string} p.named - the `@scope/name@version` site.yml names
- * @param {string|null} p.latest - the newest version registered
+ * @param {string|null} p.latest - the newest version registered, of any major
  * @param {Array<{ named: string, delivered: string }>|undefined} p.publishFoundations
  * @param {string|null|undefined} p.live - what the last publish delivered, while the site is live
  */
@@ -1241,13 +1269,33 @@ export function catalogFoundationCheck({ named, latest, publishFoundations, live
       : check('ok', `The site names the latest version of its foundation (${namedVersion}).`)
   }
   const why = deliveredClause(named, choice.delivered)
-  const patch = why ? `A publish delivers ${delivers}, ${why}.` : null
+  const follows = why ? `A publish delivers ${delivers}, ${why}.` : null
   const moves = liveVersion && liveVersion !== delivers ? `The live site runs ${liveVersion} of the foundation; its next publish delivers ${delivers}.` : null
-  if (latest && compareSemverPrecedence(delivers, latest) === -1) {
-    return check('attention', `A newer version of the foundation (${latest}) is registered: the site moves to it when site.yml names it.`, [patch, moves].filter(Boolean))
+  const lines = [follows, moves].filter(Boolean)
+
+  const n = parseSemver(namedVersion)
+  const l = parseSemver(latest)
+  const newer = Boolean(n && l) && compareSemverPrecedence(delivers, latest) === -1
+  const newerMajor =
+    newer && l.major > n.major
+      ? `A newer major of the foundation (${latest}) is registered: the site moves to it only when site.yml names it.`
+      : null
+  // A site that names a pre-release takes nothing newer, whatever is registered: said first.
+  if (newer && n.pre.length) {
+    return check(
+      'attention',
+      `The site names a pre-release (${namedVersion}), and a publish delivers it and nothing newer: name a release in site.yml for the site to take each new ${n.major}.x release.`,
+      [newerMajor, moves].filter(Boolean)
+    )
   }
-  if (moves) return check('attention', moves, patch ? [patch] : [])
-  return check('ok', patch || `The site names the latest version of its foundation (${namedVersion}).`)
+  if (newerMajor) return check('attention', newerMajor, lines)
+  if (newer && !l.pre.length) {
+    return check('attention', `A publish delivers ${latest} once its code is stored, and ${delivers} until then.`, lines)
+  }
+  if (moves) return check('attention', moves, follows ? [follows] : [])
+  if (follows) return check('ok', follows)
+  // A newer pre-release of the site's own major goes only to a site that names it.
+  return check('ok', newer ? `The site names the newest release of its foundation (${namedVersion}).` : `The site names the latest version of its foundation (${namedVersion}).`)
 }
 
 /**

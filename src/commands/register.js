@@ -116,6 +116,7 @@ import {
 } from '../utils/workspace.js'
 import { isNonInteractive, getCliPrefix } from '../utils/interactive.js'
 import { checkFlags } from '../utils/flag-guard.js'
+import { breaksMajorLines } from '../utils/major-refusal.js'
 
 const colors = {
   reset: '\x1b[0m',
@@ -1292,6 +1293,24 @@ async function runRegister(args = []) {
       info(
         `${colors.dim}Schema for this version is already registered — resuming code delivery.${colors.reset}`
       )
+    } else if (!standalone && (parsedBody?.reason ?? parsedBody?.code) === 'version_breaks_major') {
+      // ⭐ What it would take from the sites on its major, said in the framework's words, with the
+      // major to register it under instead (`utils/major-refusal.js`).
+      const name = doc.entities.find((e) => e.model === '@uniweb/foundation-schema')?.info?.name || parsedBody.name
+      const newest = (await client.readFoundationLatest(name).catch(() => null))?.latest_version ?? null
+      const said = breaksMajorLines({
+        name,
+        version: parsedBody.version || schema._self.version,
+        comparedWith: parsedBody.compared_with ?? null,
+        removals: parsedBody.removals,
+        newest
+      })
+      error(said.head)
+      for (const item of said.items) log(`    • ${item}`)
+      if (said.why) log(`  ${said.why}`)
+      log(`  ${said.ways}`)
+      log(`  ${colors.dim}(version_breaks_major)${colors.reset}`)
+      return { exitCode: 1 }
     } else {
       const member = await memberOfScope(res, scope, client)
       sayRefused({

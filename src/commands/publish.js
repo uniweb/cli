@@ -1029,7 +1029,7 @@ export async function publish(args = []) {
       ? siteYml.foundation
       : siteYml.foundation?.ref || null
   const recordedRef = fnd.ref || siteYmlRef
-  // What went live, as the reply names it: at times a newer patch of the version named
+  // What went live, as the reply names it: at times a newer release of the major named
   // (`utils/delivered-foundation.js`). A reply that names none, as for a site with no foundation,
   // leaves the version named.
   const delivered =
@@ -1060,7 +1060,7 @@ export async function publish(args = []) {
       url: serveUrl,
       foundation: {
         ...(delivered || recordedRef ? { ref: delivered || recordedRef } : {}),
-        // The version the site names, when a newer patch of it went out.
+        // The version the site names, when a newer release of its major went out.
         ...(delivered && recordedRef && delivered !== recordedRef ? { named: recordedRef } : {}),
         released: fnd.released
       },

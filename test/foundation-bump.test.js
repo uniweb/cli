@@ -32,6 +32,7 @@ import { join, relative } from 'node:path'
 
 import { bringFoundationAlong } from '../src/backend/foundation-bring-along.js'
 import { computeFoundationDigest } from '../src/utils/code-upload.js'
+import { catalog } from './helpers/catalog.js'
 
 /**
  * site/ beside a local foundation in src/, whose package.json is 4-space indented so
@@ -74,14 +75,15 @@ if (process.argv[2] === 'register') {
 
 const localDigest = (fx) => computeFoundationDigest(join(fx.fnd, 'dist'))
 
-async function run(fx, { args, latest, digest = 'sha256:not-the-local-code', commits = [] }) {
+async function run(fx, { args, latest, digest = 'sha256:not-the-local-code', registry, commits = [] }) {
   const said = { ok: [], info: [], warn: [], err: [], dim: [] }
   const say = Object.fromEntries(Object.keys(said).map((k) => [k, (m) => said[k].push(m)]))
   let error = null
   let res = null
   try {
     res = await bringFoundationAlong({
-      client: { readFoundationLatest: async () => ({ latest_version: latest, digest }) },
+      // The registry holds `latest` alone, unless a test gives it several versions.
+      client: catalog(registry ?? { [latest]: digest }),
       siteDir: fx.site,
       siteYml: { foundation: 'src' },
       args,
@@ -342,5 +344,110 @@ test(
     assert.equal(second.res.released, true)
     assert.equal(second.res.bumped, undefined, 'already above the registered one')
     assert.deepEqual(second.registered, ['1.4.3', '1.4.3'])
+  })
+)
+
+// ⭐ A copy is weighed against its own major. Every release of a major reaches every site on it, and
+// the registry orders versions within their major and leaves old majors open (backend, 2026-12-06),
+// so a copy on 1.x releases 1.x versions while 2.x moves on. ⛔ Until 2026-12-06 it was weighed
+// against the newest version of any major: the fix below stopped, `--bump` released it as 2.0.1,
+// and `--no-release` bound the site to 2.0.0.
+const twoMajors = (oneX) => ({ ...oneX, '2.0.0': 'sha256:two' })
+
+test(
+  '⭐ a copy on 1.x after 2.0.0 opened: its changed code goes out as the next 1.x, and the site names it',
+  withWorkspace('1.4.2', async (fx) => {
+    const { res, said, registered } = await run(fx, {
+      args: ['--non-interactive'],
+      registry: twoMajors({ '1.4.2': 'sha256:not-the-local-code' })
+    })
+    assert.equal(res.proceed, true, JSON.stringify(said))
+    assert.equal(res.bumped, '1.4.3')
+    assert.deepEqual(registered, ['1.4.3'])
+    assert.equal(res.ref, '@acme/base@1.4.3')
+  })
+)
+
+test(
+  'a newer 1.x stops a 1.x copy as before, and --bump releases above it on 1.x, never as 2.x',
+  withWorkspace('1.4.2', async (fx) => {
+    const registry = twoMajors({ '1.4.5': 'sha256:theirs' })
+    const stopped = await run(fx, { args: ['--non-interactive'], registry })
+    assert.equal(stopped.res.refused, true)
+    assert.match(stopped.said.err.join('\n'), /1\.4\.5, newer than your 1\.4\.2/)
+    assert.deepEqual(stopped.registered, [])
+    const bumped = await run(fx, { args: ['--bump', '--non-interactive'], registry })
+    assert.equal(bumped.res.bumped, '1.4.6')
+    assert.deepEqual(bumped.registered, ['1.4.6'])
+  })
+)
+
+test('--no-release binds the site to the newest of its own major, never to another major', async () => {
+  for (const [version, registry, ref] of [
+    ['1.4.2', twoMajors({ '1.4.2': 'sha256:not-the-local-code' }), '@acme/base@1.4.2'],
+    ['1.4.3', twoMajors({ '1.4.2': 'sha256:one' }), '@acme/base@1.4.2'],
+    ['1.4.2', twoMajors({ '1.4.5': 'sha256:theirs' }), '@acme/base@1.4.5']
+  ]) {
+    await inWorkspace(version, async (fx) => {
+      const { res, registered } = await run(fx, { args: ['--no-release', '--non-interactive'], registry })
+      assert.equal(res.proceed, true)
+      assert.equal(res.ref, ref, `${version} against ${Object.keys(registry)}`)
+      assert.deepEqual(registered, [])
+    })
+  }
+})
+
+test(
+  'the first release of a new major goes out as it stands, and says other sites stay on theirs',
+  withWorkspace('2.0.0', async (fx) => {
+    const { res, said, registered } = await run(fx, {
+      args: ['--non-interactive'],
+      registry: { '1.4.2': 'sha256:one' }
+    })
+    assert.equal(res.proceed, true)
+    assert.equal(res.bumped, undefined)
+    assert.deepEqual(registered, ['2.0.0'])
+    assert.match(said.info.join('\n'), /the first of a new major .* until they name 2\.x/)
+  })
+)
+
+test('a release passes releases only: a pre-release being tried on its major does not stop a fix', async () => {
+  const registry = { '1.4.2': 'sha256:not-the-local-code', '1.5.0-rc.1': 'sha256:trial' }
+  // A new release below the pre-release goes out as it stands.
+  await inWorkspace('1.4.3', async (fx) => {
+    const { res, registered } = await run(fx, { args: ['--non-interactive'], registry })
+    assert.equal(res.proceed, true)
+    assert.deepEqual(registered, ['1.4.3'])
+  })
+  // Changed code under the newest release goes out as its next patch, not the next pre-release.
+  await inWorkspace('1.4.2', async (fx) => {
+    const { res } = await run(fx, { args: ['--non-interactive'], registry })
+    assert.equal(res.bumped, '1.4.3')
+  })
+  // And a pre-release passes the newest version of its major.
+  await inWorkspace('1.5.0-rc.1', async (fx) => {
+    const { res } = await run(fx, { args: ['--non-interactive'], registry: { ...registry, '1.5.0-rc.1': 'sha256:not-the-local-code' } })
+    assert.equal(res.bumped, '1.5.0-rc.2')
+  })
+})
+
+test(
+  'CONTROL: a backend that cannot say what a major holds weighs the copy against the newest registered',
+  withWorkspace('1.4.2', async (fx) => {
+    const said = { ok: [], info: [], warn: [], err: [], dim: [] }
+    const res = await bringFoundationAlong({
+      client: { ...catalog(twoMajors({ '1.4.2': 'sha256:one' })), readFoundationMajor: async () => null },
+      siteDir: fx.site,
+      siteYml: { foundation: 'src' },
+      args: ['--non-interactive'],
+      say: Object.fromEntries(Object.keys(said).map((k) => [k, (m) => said[k].push(m)])),
+      confirm: async () => {
+        throw new Error('must not prompt')
+      },
+      cliBin: fx.cliBin,
+      verb: 'push'
+    })
+    assert.equal(res.refused, true)
+    assert.match(said.err.join('\n'), /2\.0\.0, newer than your 1\.4\.2/)
   })
 )

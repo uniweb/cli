@@ -27,6 +27,7 @@ import { join } from 'node:path'
 
 import { bringFoundationAlong } from '../src/backend/foundation-bring-along.js'
 import { computeFoundationDigest } from '../src/utils/code-upload.js'
+import { catalog, majorReads } from './helpers/catalog.js'
 
 /**
  * site/ beside a local foundation in src/ (flat layout; `main` is main.js's content
@@ -90,7 +91,8 @@ test('a foundation named in main.js is looked up and pinned under that name — 
       looked.push(name)
       // Only the name `register` used is in the catalog.
       return name === '@acme/docs' ? { latest_version: '1.0.0', digest } : null
-    }
+    },
+    readFoundationMajor: majorReads({ '1.0.0': digest }, { only: '@acme/docs' })
   }
   const { res, said } = await run(fixture, client)
   assert.deepEqual(looked, ['@acme/docs'])
@@ -111,7 +113,8 @@ test('a BARE name is looked up under the scope its release would register it in'
     readFoundationLatest: async (name) => {
       looked.push(name)
       return name === '@acme/base' ? { latest_version: '0.1.0', digest: 'sha256:older-code' } : null
-    }
+    },
+    readFoundationMajor: majorReads({ '0.1.0': 'sha256:older-code' }, { only: '@acme/base' })
   }
   const { res, said } = await run(fixture, client, { scopeForBareName: async () => '@acme' })
   assert.deepEqual(looked, ['@acme/base'])
@@ -122,7 +125,7 @@ test('a BARE name is looked up under the scope its release would register it in'
 
 test('--no-release with a bare name binds to what its scope holds, rather than saying it was never released', async () => {
   const fixture = workspace({ name: 'base', version: '0.1.1' }, { main: "export default { name: 'base' }\n" })
-  const client = { readFoundationLatest: async (name) => (name === '@acme/base' ? { latest_version: '0.1.0', digest: 'sha256:x' } : null) }
+  const client = catalog({ '0.1.0': 'sha256:x' }, { only: '@acme/base' })
   const { res, said } = await run(fixture, client, { scopeForBareName: async () => '@acme', args: ['--non-interactive', '--no-release'] })
   assert.equal(res.proceed, true, JSON.stringify(said))
   assert.equal(res.ref, '@acme/base@0.1.0')
@@ -200,9 +203,7 @@ test('CONTROL: without a main.js name the package name is the catalog name', asy
   assert.equal(res.ref, '@acme/base@1.0.0')
 })
 
-const registered = (latest_version) => ({
-  readFoundationLatest: async () => ({ latest_version, digest: 'sha256:not-the-local-code' })
-})
+const registered = (latest_version) => catalog({ [latest_version]: 'sha256:not-the-local-code' })
 
 test('a local version older than the registered latest stops — it is not called a new version', async () => {
   const { res, said } = await run(workspace({ name: '@acme/base', version: '1.4.1' }), registered('1.4.2'))
@@ -221,5 +222,5 @@ test('a version equal in precedence (build metadata only) is the registered one 
 test('CONTROL: a greater version is still released as a new version', async () => {
   const { res, said } = await run(workspace({ name: '@acme/base', version: '1.5.0' }), registered('1.4.2'))
   assert.equal(res.proceed, true)
-  assert.match(said.info.join('\n'), /new version; registered latest is 1\.4\.2/)
+  assert.match(said.info.join('\n'), /new version; the newest 1\.x release registered is 1\.4\.2/)
 })
