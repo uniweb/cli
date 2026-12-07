@@ -197,6 +197,41 @@ test('--no-release keeps the registered code, and writes nothing', withWorkspace
   assert.equal(pkgText, fx.pkgText)
 }))
 
+test('a preview with --no-release says nothing is released, as the real run does', async () => {
+  for (const [args, said] of [
+    [['--no-release', '--non-interactive'], /nothing released \(`--no-release`\)/],
+    // CONTROL — without the flag the preview still says a change would be released
+    [['--non-interactive'], /would release if changed or not yet registered/],
+  ]) {
+    await inWorkspace('1.4.2', async (fx) => {
+      const { res, said: out, registered } = await bringFoundationAlongPreview(fx, args)
+      assert.equal(res.released, false, args.join(' '))
+      assert.match(out.dim.join('\n'), said, args.join(' '))
+      assert.deepEqual(registered, [])
+    })
+  }
+})
+
+/** The same run as `run`, as a dry run: nothing is read from the network. */
+async function bringFoundationAlongPreview(fx, args) {
+  const said = { ok: [], info: [], warn: [], err: [], dim: [] }
+  const say = Object.fromEntries(Object.keys(said).map((k) => [k, (m) => said[k].push(m)]))
+  const res = await bringFoundationAlong({
+    client: null,
+    siteDir: fx.site,
+    siteYml: { foundation: 'src' },
+    args,
+    say,
+    confirm: async (q) => {
+      throw new Error(`must not prompt: ${q}`)
+    },
+    cliBin: fx.cliBin,
+    verb: 'push',
+    dryRun: true
+  })
+  return { res, said, registered: existsSync(fx.log) ? readFileSync(fx.log, 'utf8').trim().split('\n') : [] }
+}
+
 test('CONTROL: UNCHANGED code is not released, with --bump or without', async () => {
   for (const args of [['--non-interactive'], ['--bump', '--non-interactive']]) {
     await inWorkspace('1.4.2', async (fx) => {

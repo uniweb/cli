@@ -435,8 +435,12 @@ async function bringLocalCodeAlong({
   // Dry-run reports the intent WITHOUT touching the network — it must not force
   // a login (the digest read is auth-gated). The real run does the compare.
   if (dryRun) {
+    // ⛔ Until 2026-12-07 a preview with `--no-release` also said it would release, which the real
+    // run never does with it: it keeps a registered version, or refuses where there is none.
     say.dim(
-      `${Kind}  : ${label} — local; would release if changed or not yet registered`
+      noRelease
+        ? `${Kind}  : ${label} — local; nothing released (\`--no-release\`): the site binds to a version already registered`
+        : `${Kind}  : ${label} — local; would release if changed or not yet registered`
     )
     // The ref still comes back where one can be formed: it is read from the
     // foundation's own files, so it costs no network, and an offline preview that
