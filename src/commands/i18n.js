@@ -1107,7 +1107,7 @@ async function runAudit(siteRoot, config, args) {
           )
           if (removed > 0) {
             success(
-              `Removed ${removed} stale entries from ${result.locale}.json`
+              `Removed ${removed} stale ${removed === 1 ? 'entry' : 'entries'} from ${result.locale}.json`
             )
             totalRemoved += removed
           }
