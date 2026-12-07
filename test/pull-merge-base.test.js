@@ -1215,3 +1215,41 @@ test("⛔ an ETag banked before a move is not echoed: a 304 would leave the site
   moveSite(dir)
   assert.equal(etagsHold(join(dir, 'web/site'), ORIGIN), false)
 })
+
+// ── a repository with no commits ────────────────────────────────────────────
+// A new GitHub repository cloned, or a directory after `git init`: it holds the project, but no
+// history a merge could start from.
+function noCommitsYet(backend) {
+  const dir = join(mkdtempSync(join(scratch, 'e-')), 'p')
+  mkdirSync(dir)
+  git(dir, 'init', '-q')
+  identify(dir)
+  skeleton(dir)
+  return dir
+}
+
+test(
+  "⭐ in a repository with no commits, a pull told to take the backend's version whole checks out, as outside one — what `uniweb clone` runs",
+  { skip: !hasGit },
+  async () => {
+    const backend = fakeBackend()
+    const dir = noCommitsYet(backend)
+    const r = await pullIn(dir, backend, ['--force'])
+    assert.equal(r.exitCode, 0, r.out)
+    assert.match(read(dir, 'pages/home/welcome.md'), /We sell furniture\./)
+    assert.throws(() => git(dir, 'rev-parse', '--verify', '-q', 'HEAD'), "the pull makes no commit: the first is its caller's, as the clone's is")
+  }
+)
+
+test(
+  'CONTROL — not told, a pull in a repository with no commits stops: the files there may be work with no commit to go back to',
+  { skip: !hasGit },
+  async () => {
+    const backend = fakeBackend()
+    const dir = noCommitsYet(backend)
+    const r = await pullIn(dir, backend)
+    assert.equal(r.exitCode, 1, r.out)
+    assert.match(r.out, /no commits yet/)
+    assert.equal(existsSync(join(dir, 'site/pages/home/welcome.md')), false)
+  }
+)

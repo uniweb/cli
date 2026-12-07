@@ -883,7 +883,14 @@ export async function pull(args = [], deps = {}) {
   // ⭐ IN A REPOSITORY A PULL MERGES; OUTSIDE ONE IT CHECKS OUT. A merge needs the state both
   // sides started from, and only a history holds one (`utils/sync-point.js`). Outside git
   // a pull rewrites the files, so work there that a pull did not write stops it.
-  const repo = repoOf(siteDir)
+  // ⭐ A repository with no commits holds no history either. Told to take the backend's version
+  // whole (`--force`), as `uniweb clone`'s pull is, a pull checks out there as it does outside one,
+  // and the clone then makes the repository's first commit (`commands/clone.js`, startHistory).
+  // Not told, it stops below: the files there may be someone's work with no commit to go back to.
+  // ⛔ Until 2026-12-06 it stopped either way, so a clone into an empty repository, such as a new
+  // GitHub repository cloned or a directory after `git init`, never finished.
+  const found = repoOf(siteDir)
+  const repo = found?.head || !force ? found : null
   // A probe writes onto a commit in a stand-in, never into the files: with no repository,
   // or no commit to write onto, it has nothing to say.
   if (probe && !repo?.head) return { exitCode: 0, probe: null }

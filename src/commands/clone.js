@@ -52,7 +52,7 @@
  */
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-import { join, resolve, basename, dirname, relative, sep } from 'node:path'
+import { join, resolve, basename, dirname } from 'node:path'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { scaffoldWorkspace, scaffoldSite } from '../utils/scaffold.js'
 import { resolvePlacement, projectConflictLines, SITE_KIND } from '../utils/placement.js'
@@ -179,8 +179,14 @@ function seedSyncJson(siteDir, origin, uuid) {
  * ⭐ Like `uniweb create`, a clone puts its project under git unless a repository already
  * holds it — one it is inside, in a folder that repository does not ignore (`repoOf`); and
  * its first commit holds the site as the backend has it, marked so a pull merges from it
- * (`utils/sync-point.js`). Inside a repository the clone's pull already left one, in the
- * commit that took the site.
+ * (`utils/sync-point.js`). Inside a repository with a history the clone's pull already left
+ * one, in the commit that took the site.
+ *
+ * ⭐ A repository with no commits yet (a new GitHub repository cloned, a directory after
+ * `git init`) holds the project but has no history, so the clone's pull checked out there
+ * (`commands/pull.js`), and the clone makes the repository's first commit as it does in one it
+ * starts. It commits the project's own files only, so anything else staged there stays staged,
+ * and names the site by its path from the repository's top, which is how a pull reads it.
  */
 function startHistory({ projectDir, siteDir, origin, siteUuid }) {
   const git = (args, input) =>
@@ -195,21 +201,28 @@ function startHistory({ projectDir, siteDir, origin, siteUuid }) {
   } catch {
     return // no git here: the project works without one, and a pull checks out
   }
-  if (repoOf(projectDir)) return
+  const found = repoOf(projectDir)
+  if (found?.head) return
   try {
-    git(['init', '-q'])
-    git(['add', '-A'])
-    const sitePath = relative(projectDir, siteDir).split(sep).join('/')
-    const siteTree = git(sitePath ? ['write-tree', `--prefix=${sitePath}/`] : ['write-tree']).trim()
+    if (!found) git(['init', '-q'])
+    git(['add', '-A', '--', '.'])
+    const repo = repoOf(siteDir)
+    if (!repo) throw new Error('the repository does not hold the site')
+    const siteTree = git(repo.path === '.' ? ['write-tree'] : ['write-tree', `--prefix=${repo.path}/`]).trim()
     git(
-      ['commit', '-q', '-F', '-'],
-      `Clone the site from ${origin}\n\n${SYNC_TRAILER}: ${origin} ${siteUuid}\n${SITE_TRAILER}: ${sitePath || '.'}:${siteTree}\n`
+      ['commit', '-q', '-F', '-', '--', '.'],
+      `Clone the site from ${origin}\n\n${SYNC_TRAILER}: ${origin} ${siteUuid}\n${SITE_TRAILER}: ${repo.path}:${siteTree}\n`
     )
     writeSyncPoint(siteDir, origin, git(['rev-parse', 'HEAD']).trim())
-    success('Git repository initialized, its first commit the site as the backend has it')
+    success(
+      found
+        ? 'The repository here had no commits: its first is the site as the backend has it'
+        : 'Git repository initialized, its first commit the site as the backend has it'
+    )
   } catch (err) {
+    const why = err?.stderr ? String(err.stderr).trim().split('\n')[0] : err?.message
     note(
-      `! A git repository was started, but its first commit failed${err?.stderr ? `: ${String(err.stderr).trim().split('\n')[0]}` : ''}.`
+      `! ${found ? 'The repository here has no commits, and making its first' : 'A git repository was started, but its first commit'} failed${why ? `: ${why}` : ''}.`
     )
     note('  Commit the project before your first `uniweb pull`, so the pull has something to merge into.')
   }

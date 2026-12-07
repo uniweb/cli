@@ -295,3 +295,85 @@ test('CONTROL — `--no-git` leaves the clone outside git', async () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// Git, hermetic and identified, and the origin a history is asserted against, for one test. The
+// config lives beside the work, never in a repository a test makes.
+async function withGit(fn) {
+  const dir = tmpCwd()
+  const prior = { global: process.env.GIT_CONFIG_GLOBAL, nosys: process.env.GIT_CONFIG_NOSYSTEM, server: process.env.UNIWEB_SERVER }
+  const origin = 'https://uniweb.app'
+  process.env.UNIWEB_SERVER = origin
+  process.env.GIT_CONFIG_GLOBAL = join(dir, 'gitconfig')
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, '[user]\n\tname = t\n\temail = t@t\n')
+  process.env.GIT_CONFIG_NOSYSTEM = '1'
+  const work = join(dir, 'work')
+  mkdirSync(work)
+  try {
+    await fn(work, origin)
+  } finally {
+    if (prior.global === undefined) delete process.env.GIT_CONFIG_GLOBAL
+    else process.env.GIT_CONFIG_GLOBAL = prior.global
+    if (prior.nosys === undefined) delete process.env.GIT_CONFIG_NOSYSTEM
+    else process.env.GIT_CONFIG_NOSYSTEM = prior.nosys
+    if (prior.server === undefined) delete process.env.UNIWEB_SERVER
+    else process.env.UNIWEB_SERVER = prior.server
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// What the delegated pull leaves: the site's content, written. In a repository with no commits it
+// checks out, as outside one (pull-merge-base.test.js).
+const writeHello = async (siteDir) => {
+  mkdirSync(join(siteDir, 'pages', 'home'), { recursive: true })
+  writeFileSync(join(siteDir, 'pages', 'home', 'hello.md'), '# Hello\n')
+}
+
+test('⭐ a clone in place into an empty repository makes its first commit there — the site as the backend has it', async () => {
+  await withGit(async (work, origin) => {
+    // As `git clone` of a new GitHub repository with only a README leaves it: no commits yet.
+    execFileSync('git', ['init', '-q'], { cwd: work })
+    writeFileSync(join(work, 'README.md'), '# Docs\n')
+    const res = await clone(['SITE-1', '.'], {
+      getToken: async () => 'tok',
+      skipInstall: true,
+      runPull: writeHello,
+      cwd: work,
+      fetch: async () => uwxRes(siteDoc())
+    })
+    assert.equal(res.exitCode, 0)
+    const site = join(work, 'site')
+    const repo = repoOf(site)
+    assert.ok(repo?.head, 'the repository has its first commit')
+    assert.equal(repo.path, 'site')
+    assert.equal(historySyncPoint(repo, { origin, siteUuid: 'SITE-1' }), repo.head, 'its first commit is a sync point')
+    assert.equal(readSyncPoint(site, origin), repo.head, 'and this copy keeps it as its own')
+    const files = execFileSync('git', ['show', '--name-only', '--format=', 'HEAD'], { cwd: work, encoding: 'utf8' })
+    assert.match(files, /^site\/pages\/home\/hello\.md$/m)
+    assert.match(files, /^README\.md$/m, 'the README the repository had goes in with the project')
+  })
+})
+
+test("⭐ a new project inside a repository with no commits: the first commit holds the project alone, its site named from the repository's top", async () => {
+  await withGit(async (work, origin) => {
+    execFileSync('git', ['init', '-q'], { cwd: work })
+    writeFileSync(join(work, 'notes.txt'), 'mine\n')
+    execFileSync('git', ['add', 'notes.txt'], { cwd: work })
+    const res = await clone(['SITE-1', 'solo'], {
+      getToken: async () => 'tok',
+      skipInstall: true,
+      runPull: writeHello,
+      cwd: work,
+      fetch: async () => uwxRes(siteDoc())
+    })
+    assert.equal(res.exitCode, 0)
+    const site = join(work, 'solo', 'site')
+    const repo = repoOf(site)
+    assert.ok(repo?.head, 'the repository has its first commit')
+    assert.equal(repo.path, 'solo/site', "the site is named by its path from the repository's top, as a pull reads it")
+    assert.equal(historySyncPoint(repo, { origin, siteUuid: 'SITE-1' }), repo.head, 'its first commit is a sync point')
+    const files = execFileSync('git', ['show', '--name-only', '--format=', 'HEAD'], { cwd: work, encoding: 'utf8' }).trim().split('\n')
+    assert.ok(files.includes('solo/site/pages/home/hello.md'), files.join('\n'))
+    assert.ok(files.every((f) => f.startsWith('solo/')), `the commit holds the project alone:\n${files.join('\n')}`)
+    assert.match(execFileSync('git', ['status', '--porcelain'], { cwd: work, encoding: 'utf8' }), /^A {2}notes\.txt$/m, 'what was staged there stays staged')
+  })
+})
