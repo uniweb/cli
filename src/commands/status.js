@@ -1692,7 +1692,8 @@ async function projectChecks(siteDir, siteYml) {
           summary:
             `Written in ${source}, and translated into ${wildcard ? 'every language in locales/' : translations.join(', ')} — ` +
             `a text you change in ${source} needs translating again.`,
-          lines: ['After a change: build, then `npx uniweb i18n sync`, and `npx uniweb i18n status` lists what is left.'],
+          // `i18n sync` reads the pages and the records from their files, so no build comes first.
+          lines: ['After a change: `npx uniweb i18n sync`, and `npx uniweb i18n status` lists what is left.'],
           detail: { source, translations, wildcard }
         }
       : { id: 'project.languages', state: 'ok', summary: `One language: ${source}.`, detail: { source, translations: [], wildcard: false } }
