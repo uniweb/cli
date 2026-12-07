@@ -28,7 +28,6 @@ import {
 } from 'fs/promises'
 import yaml from 'js-yaml'
 import { resolveDefaultLocale } from '@uniweb/core/locale-config'
-import { DATA_DIR } from '@uniweb/core/data-paths'
 import { isWorkspaceRoot, findSites, promptSelect } from '../utils/workspace.js'
 
 // Colors for terminal output
@@ -352,17 +351,9 @@ async function runExtract(siteRoot, config, args) {
       `\n${colors.cyan}Extracting record content${dryRun ? ' (dry run)' : ''}...${colors.reset}\n`
     )
 
-    // Check if collections exist
-    const dataDir = join(siteRoot, 'public', DATA_DIR)
-    if (!existsSync(dataDir)) {
-      if (recordsOnly) {
-        error('No records found. Every file in records/<schema>/ is a record — add some there.')
-        process.exit(1)
-      }
-      log(`${colors.dim}No records found in public/data/.${colors.reset}`)
-      return
-    }
-
+    // ⭐ From the records as their files say now, compiled as a build compiles them: no build is
+    // needed. ⛔ Until 2026-12-07 this read the last build's `public/data/`, so a record edited
+    // since was extracted as it was, and a site never built had no records to extract.
     try {
       const { extractRecordManifest, formatSyncReport } =
         await import('@uniweb/build/i18n')
@@ -396,6 +387,9 @@ async function runExtract(siteRoot, config, args) {
             `\nManifest written to: ${colors.dim}${config.localesDir}/records/manifest.json${colors.reset}`
           )
         }
+      } else if (recordsOnly) {
+        error('No translatable text found in records/. Every file in records/<schema>/ is a record — add some there.')
+        process.exit(1)
       } else {
         log(
           `${colors.dim}No translatable content found in records.${colors.reset}`
