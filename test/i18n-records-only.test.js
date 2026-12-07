@@ -6,12 +6,15 @@
  * ⛔ Both ignored the flag: they read the page manifest and reported page strings only,
  * so the flag an author typed to check their records' coverage answered a different
  * question with nothing saying so.
+ *
+ * `uniweb i18n extract --records-only` writes that record manifest, and fails only when there is
+ * nothing to write: no record strings and no manifest.
  */
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -92,6 +95,36 @@ test('status --records-only says which manifest is missing', () => {
     const { code, out, err } = run(['i18n', 'status', '--records-only', '--target', root])
     assert.notEqual(code, 0)
     assert.match(`${out}${err}`, /No record manifest found\. Run "uniweb i18n extract --records-only" first\./)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('extract --records-only brings the manifest up to date when no record strings are left', () => {
+  // The fixture's manifest lists three record strings and the site holds no records, as after
+  // its records were taken out. ⛔ Until 2026-12-07 the manifest was emptied and the command
+  // still said "no translatable text … add some there" and exited 1, with no report.
+  const root = site()
+  try {
+    const { code, out, err } = run(['i18n', 'extract', '--records-only', '--target', root])
+    assert.equal(code, 0, `${out}${err}`)
+    assert.match(out, /Extracted 0 translatable strings from records/)
+    assert.match(out, /- 3 strings removed/)
+    const manifest = JSON.parse(readFileSync(join(root, 'locales/records/manifest.json'), 'utf8'))
+    assert.deepEqual(manifest.units, {})
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('extract --records-only on a site with no record strings and no manifest says so and writes none', () => {
+  const root = site()
+  try {
+    rmSync(join(root, 'locales/records'), { recursive: true, force: true })
+    const { code, out, err } = run(['i18n', 'extract', '--records-only', '--target', root])
+    assert.equal(code, 1)
+    assert.match(`${out}${err}`, /No translatable text found in records\//)
+    assert.equal(existsSync(join(root, 'locales/records/manifest.json')), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -372,7 +372,11 @@ async function runExtract(siteRoot, config, args) {
       })
 
       const unitCount = Object.keys(manifest.units).length
-      if (unitCount > 0) {
+      // A manifest is brought up to date even when no strings are left, as when a site's records
+      // are taken out: its report says which went. Only a site with no record strings and no
+      // manifest has nothing to extract. ⛔ Until 2026-12-07 `--records-only` called that update
+      // a failure and exited 1, with no report, after writing the manifest.
+      if (unitCount > 0 || isUpdate) {
         success(`Extracted ${unitCount} translatable strings from records`)
 
         if (report && isUpdate) {
