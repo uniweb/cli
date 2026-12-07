@@ -607,9 +607,12 @@ async function runStatus(siteRoot, config, args) {
   // when its source changes, and the strings counted here never show it. ⛔ Until 2026-10-27
   // this said 100% over a stale one, and only `--freeform` listed it.
   let freeform = null
-  if (!scope.records) {
+  let replaced = null
+  if (!scope.records && existsSync(join(siteRoot, config.localesDir, 'freeform'))) {
     try {
-      freeform = await freeformStatus(siteRoot, config, locale)
+      const sourceContent = await collectSourceContent(siteRoot)
+      freeform = await freeformStatus(siteRoot, config, locale, sourceContent)
+      replaced = await replacedPlaces(siteRoot, config, locale ? [locale] : config.locales, sourceContent)
     } catch (err) {
       error(`Status check failed: ${err.message}`)
       process.exit(1)
@@ -643,7 +646,8 @@ async function runStatus(siteRoot, config, args) {
 
     const status = await getTranslationStatus(siteRoot, {
       localesDir: scope.dir,
-      locales: localesToCheck
+      locales: localesToCheck,
+      replaced
     })
 
     if (outputJson) {
@@ -672,18 +676,41 @@ async function runStatus(siteRoot, config, args) {
 }
 
 /**
+ * The places each language translates whole (`<route>:<section>`, as `freeformSourceIndex`'s
+ * `places` name them). A section with a free-form translation shows none of its strings in that
+ * language, so `status`, `status --missing` and `audit` count them neither missing nor translated.
+ * ⛔ Until 2026-12-07 they were missing, and `--missing --json` sent a translator to them.
+ * Null when the site keeps no free-form translations.
+ *
+ * @param {Object} [sourceContent] - the site's source, when the caller has collected it already
+ * @returns {Promise<Object<string, Set<string>>|null>}
+ */
+async function replacedPlaces(siteRoot, config, locales, sourceContent = null) {
+  const localesPath = join(siteRoot, config.localesDir)
+  if (!existsSync(join(localesPath, 'freeform'))) return null
+  const { discoverFreeformTranslations, freeformSourceIndex } = await import('@uniweb/build/i18n')
+  const { places } = freeformSourceIndex(sourceContent || (await collectSourceContent(siteRoot)))
+  const replaced = {}
+  for (const locale of locales) {
+    const { pages, pageIds } = await discoverFreeformTranslations(locale, localesPath)
+    replaced[locale] = new Set([...pages, ...pageIds].map((path) => places[path]).filter(Boolean))
+  }
+  return replaced
+}
+
+/**
  * Each language's free-form translations judged against the site's source: what `status
  * --freeform` lists, and plain `status` sums up. Null when the site has none.
  *
  * @returns {Promise<Object<string, { total: number, upToDate: number, stale: Array,
  *   orphaned: Array, notChecked: Array }>|null>}
  */
-async function freeformStatus(siteRoot, config, locale) {
+async function freeformStatus(siteRoot, config, locale, sourceContent = null) {
   const localesPath = join(siteRoot, config.localesDir)
   const freeformPath = join(localesPath, 'freeform')
   if (!existsSync(freeformPath)) return null
 
-  const siteContent = await collectSourceContent(siteRoot)
+  const siteContent = sourceContent || (await collectSourceContent(siteRoot))
 
   const {
     discoverFreeformTranslations,
@@ -890,6 +917,7 @@ async function runStatusMissing(siteRoot, config, locale, options = {}) {
     const { auditLocale } = await import('@uniweb/build/i18n')
 
     const localesToCheck = locale ? [locale] : config.locales
+    const replaced = scope.records ? null : await replacedPlaces(siteRoot, config, localesToCheck)
 
     // Collect missing strings from all requested locales
     const allMissing = []
@@ -897,12 +925,13 @@ async function runStatusMissing(siteRoot, config, locale, options = {}) {
     const byLocale = {}
 
     for (const loc of localesToCheck) {
-      const result = await auditLocale(localesPath, loc)
+      const result = await auditLocale(localesPath, loc, { replaced: replaced?.[loc] })
       byLocale[loc] = {
         total: result.total,
         translated: result.valid.length,
         missing: result.missing.length,
         outdated: result.outdated?.length ?? 0,
+        ...(result.replaced?.length ? { replaced: result.replaced.length } : {}),
         coverage:
           result.total > 0
             ? Math.round((result.valid.length / result.total) * 100)
@@ -1049,10 +1078,14 @@ async function runAudit(siteRoot, config, args) {
 
     const localesToAudit = locale ? [locale] : config.locales
     const results = []
+    const replaced = scope.records ? null : await replacedPlaces(siteRoot, config, localesToAudit)
 
     for (const loc of localesToAudit) {
       // A page translation for a place in a branch the site doesn't translate is that place's (`auditLocale`).
-      const result = await auditLocale(localesPath, loc, { exclude: scope.records ? null : config.exclude })
+      const result = await auditLocale(localesPath, loc, {
+        exclude: scope.records ? null : config.exclude,
+        replaced: replaced?.[loc]
+      })
       results.push(result)
     }
 

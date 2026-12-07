@@ -234,6 +234,30 @@ test('status --json carries them as `freeform`', () =>
     assert.deepEqual(freeform.es.orphaned.map((o) => o.path), ['pages/about/gone.md'])
   }))
 
+// ⛔ A SECTION TRANSLATED WHOLE COUNTED ITS STRINGS AS MISSING, where its free-form translation
+// shows in their place: `status` overstated what was left, and `--missing --json` sent a
+// translator to strings no page shows (2026-12-07).
+test('⭐ status and --missing leave out the strings of a section translated whole', () =>
+  withSite({}, (root) => {
+    const units = {
+      aaaaaaaa: { source: 'Our story', field: 'p', contexts: [{ page: '/about', section: 'story' }] },
+      bbbbbbbb: { source: 'Welcome aboard', field: 'p', contexts: [{ page: '/about', section: 'intro' }] },
+    }
+    writeFileSync(join(root, 'locales/manifest.json'), JSON.stringify({ version: '1.0', units }))
+    writeFileSync(join(root, 'locales/es.json'), '{}\n')
+
+    const status = run(['i18n', 'status', 'es', '--json', '--target', root])
+    assert.equal(status.code, 0, status.err)
+    assert.deepEqual(
+      (({ missing, replaced, total }) => ({ missing, replaced, total }))(JSON.parse(status.out).locales.es),
+      { missing: 1, replaced: 1, total: 1 }
+    )
+
+    const missing = run(['i18n', 'status', 'es', '--missing', '--json', '--target', root])
+    assert.equal(missing.code, 0, missing.err)
+    assert.deepEqual(JSON.parse(missing.out).missing.map((m) => m.hash), ['bbbbbbbb'])
+  }))
+
 test('control: a site with no free-form translations says nothing of them', () =>
   withSite({}, (root) => {
     rmSync(join(root, 'locales/freeform'), { recursive: true, force: true })
