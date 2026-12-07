@@ -98,9 +98,10 @@ export const LIBRARY_KIND = {
  *
  * Resolution priority (foundation example, same shape for site):
  *
- *   1. `--path <dir>`                   → explicit folder. Name is the path's
- *                                          last segment (used as the package
- *                                          name unless `name` was also given).
+ *   1. `--path <dir>`                   → a parent folder: the package's is
+ *                                          `<dir>/<name>`. With no name, it is
+ *                                          `<dir>` itself, and the package is
+ *                                          named for its last segment.
  *   2. `name` contains `/`              → treat as a path (e.g., `foundations/ui`).
  *                                          Folder = the path, package name =
  *                                          the last segment.

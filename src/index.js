@@ -1888,7 +1888,8 @@ ${colors.bright}Usage:${colors.reset}
 
 ${colors.bright}Common Options:${colors.reset}
   --from <template>  Apply content from a template after scaffolding
-  --path <dir>       The folder to put the package in
+  --path <dir>       The folder to put the package in, as <dir>/<name>; with
+                     no name, <dir> is the package's own folder
   --non-interactive  Fail with usage info instead of prompting
 
 ${colors.bright}Project Options:${colors.reset}
