@@ -1194,12 +1194,17 @@ async function runInitFreeform(siteRoot, config, args) {
           : normalizeRoute(page.route) === pageIdentifier
 
         if (match) {
-          for (const section of page.sections || []) {
-            if (section.stableId === sectionId) {
-              sourceContent = section.content
-              break
+          // A section nested in another (a column of Columns, an `@` file) is found as well: the
+          // build applies a free-form translation to subsections too (build/src/i18n/merge.js).
+          const find = (sections) => {
+            for (const section of sections || []) {
+              if (section.stableId === sectionId) return section
+              const nested = find(section.subsections)
+              if (nested) return nested
             }
+            return null
           }
+          sourceContent = find(page.sections)?.content || null
           if (sourceContent) break
         }
       }

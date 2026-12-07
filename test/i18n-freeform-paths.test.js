@@ -60,7 +60,7 @@ const BUILT = {
  * section that does not exist. `draft` adds a `hidden:` page and a `hidden:` section, each
  * with a translation of its own; `dist` writes what a build left behind.
  */
-function site({ storyHash = computeSourceHash(STORY), draft = false, dist = null } = {}) {
+function site({ storyHash = computeSourceHash(STORY), draft = false, dist = null, nested = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'i18n-freeform-paths-'))
   const w = (rel, body) => {
     mkdirSync(join(root, rel, '..'), { recursive: true })
@@ -72,7 +72,8 @@ function site({ storyHash = computeSourceHash(STORY), draft = false, dist = null
   w('pages/home/page.yml', 'title: Home\n')
   // An icon, so the collector reports on stdout — which `--json` must keep off its output.
   w('pages/home/hero.md', '# Hello\n\n![](lu-house)\n')
-  w('pages/about/page.yml', 'id: ae274cc8\ntitle: About\n')
+  w('pages/about/page.yml', `id: ae274cc8\ntitle: About\n${nested ? 'nest:\n  story: [detail]\n' : ''}`)
+  if (nested) w('pages/about/@detail.md', 'In detail\n')
   w('pages/about/story.md', 'Our story\n')
   w('pages/about/intro.md', 'Welcome aboard\n')
   w('locales/freeform/es/pages/about/story.md', 'Nuestra historia\n')
@@ -197,6 +198,16 @@ test('⭐ init-freeform finds a page’s section on a prerendered site', () =>
     assert.equal(code, 0, `${out}${err}`)
     assert.equal(readFileSync(join(root, 'locales/freeform/es/pages/about/intro.md'), 'utf8').trim(), 'Welcome aboard')
     assert.equal(manifestOf(root)['pages/about/intro.md'].hash, computeSourceHash(doc('Welcome aboard')))
+  }))
+
+// ⛔ IT LOOKED ONLY AT A PAGE'S OWN SECTIONS, where the build applies a free-form translation to a
+// nested one too: a section in a column of Columns, written in an `@` file, was "not found".
+test('⭐ init-freeform finds a section nested in another', () =>
+  withSite({ nested: true }, (root) => {
+    const { code, out, err } = run(['i18n', 'init-freeform', 'es', 'pages/about', 'detail', '--target', root])
+    assert.equal(code, 0, `${out}${err}`)
+    assert.equal(readFileSync(join(root, 'locales/freeform/es/pages/about/detail.md'), 'utf8').trim(), 'In detail')
+    assert.equal(manifestOf(root)['pages/about/detail.md'].hash, computeSourceHash(doc('In detail')))
   }))
 
 // ⛔ PLAIN `status` COUNTED ONLY THE STRINGS. It said 100% over a free-form translation gone
