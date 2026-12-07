@@ -994,6 +994,24 @@ test("⛔ a push holds the services it stated, and never one added on the site s
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).backends[ORIGIN].services, { backend: 'U-backend', search: 'U-search' })
 })
 
+test('⭐ a site push records that its pushes send the hiding a strict `pages:` list gives — a refused one does not', async () => {
+  // A pull reads a page such a list leaves out that the site shows as one the app showed only
+  // after this copy has pushed so; before, the site holds every such page shown (`strictListPlan`).
+  const marked = async (response) => {
+    const dir = tmpSite()
+    bind(dir, 'S1')
+    const client = { origin: ORIGIN, updateSiteContent: async () => response }
+    const { report } = makeReport()
+    await pushSyncPackages({ client, siteDir: dir, report, pkg: siteOnlyPkg({ siteContentUuid: 'S1' }) })
+    const state = JSON.parse(readFileSync(join(dir, 'sync.json'), 'utf8')).backends[ORIGIN]
+    rmSync(dir, { recursive: true, force: true })
+    return state.strictListsHide
+  }
+  const written = asStored(siteDoc([held('cta', 'x')]))
+  assert.equal(await marked(ok(finalized([{ index: 0, uuid: 'S1', changed: true, version: 'V1', item_versions: {}, document: written }]))), true)
+  assert.equal(await marked(fail(409)), undefined)
+})
+
 test('a pull holds a version for every site-content item it returns, secrets aside', () => {
   const doc = withSections(asStored(siteDoc([held('cta', 'x')])), {
     queries: [{ $uuid: 'U-q', name: 'articles' }],

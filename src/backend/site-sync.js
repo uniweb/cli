@@ -2943,12 +2943,18 @@ export async function pushSyncPackages({
       // those held before, as the site returned them (`heldServices`). A service added on
       // the site since this copy's last pull is left out — held, the next push would state
       // it off, switching off a service nobody here has seen. Replaced, not merged.
+      // ⭐ AND THAT THE SITE HOLDS THE HIDING ITS STRICT `pages:` LISTS GIVE (`strictListsHide`, in
+      // the committed `sync.json`, so a teammate's copy knows it too): each page such a list leaves
+      // out is now out of every menu there, so from here on one the site shows is one the app
+      // showed, which a pull adds to its list. A site pushed before 2026-12-06 holds those pages
+      // shown, and a pull keeps them the list's (`@uniweb/build`'s `site-project.js::strictListPlan`).
       updateBackendState(siteDir, client.origin, {
         services: heldServices({
           written: siteFinalizedDoc.services,
           sent: Array.isArray(sentSiteDoc?.services) ? sentSiteDoc.services : [],
           prior: readBackendState(siteDir, client.origin).services
-        })
+        }),
+        strictListsHide: true
       })
     }
     // ⭐ WHAT A PULL HELD ENDS WHEN A PUSH SENDS THE FILES' VERSION. A push that left nothing out
