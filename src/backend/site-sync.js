@@ -3204,7 +3204,13 @@ export async function pushSyncPackages({
     // items carry no `$uuid`, and a `multi` item without one reads as new — so
     // the backend refuses rather than replacing every placement. Reproduced on a
     // live manor 2026-08-27; the identities were on the wire all along.
-    const folderDoc = finalized.find((f) => f?.document?.contents)?.document
+    //
+    // ⭐ FOUND BY ITS `$schema`, as a pull finds it. A folder a push emptied comes back with no
+    // `contents` at all, `{ $uuid, $schema }`, and read as holding none it clears what this copy
+    // banked. ⛔ Until 2026-12-08 it was found by its `contents`, so an emptied folder was never
+    // banked: the copy went on naming the records the push took out, and every later push asked to
+    // remove them again and stopped without `--yes` (measured on a local backend that day).
+    const folderDoc = finalized.find((f) => f?.document?.$schema === '@uniweb/folder')?.document
     if (folderDoc) {
       writeFolderPlacements(siteDir, client.origin, folderDoc)
       // What the folder places now, and so which records this push took out of it.

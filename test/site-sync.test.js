@@ -23,6 +23,7 @@ import {
   extractFinalized,
   templateOutcome,
   writtenDespiteRefusal,
+  readFolderItemUuids,
   pushSyncPackages,
   createSiteFromItsContent,
   clearRemoteSyncStateIfUnbound,
@@ -1887,7 +1888,7 @@ test('a link record takes the uuid the backend gives its folder entry, into its 
             index: 0,
             uuid: 'FOLDER',
             changed: true,
-            document: { contents: [{ kind: 'link', name: 'tour', url: 'https://vimeo.com/1', $uuid: 'L1' }] }
+            document: { $schema: '@uniweb/folder', contents: [{ kind: 'link', name: 'tour', url: 'https://vimeo.com/1', $uuid: 'L1' }] }
           }
         ])
       )
@@ -1930,7 +1931,7 @@ test('⭐ a push banks the placements of the folder it stored, whole: an entry g
             index: 0,
             uuid: 'FOLDER',
             changed: true,
-            document: { contents: [{ kind: 'ref', name: 'designing', entry: { schema: '@std/article', entity: 'T1' }, $uuid: 'P1' }] }
+            document: { $schema: '@uniweb/folder', contents: [{ kind: 'ref', name: 'designing', entry: { schema: '@std/article', entity: 'T1' }, $uuid: 'P1' }] }
           }
         ])
       )
@@ -1944,6 +1945,37 @@ test('⭐ a push banks the placements of the folder it stored, whole: an entry g
   assert.equal(res.exitCode, 0)
   const state = JSON.parse(readFileSync(join(dir, 'sync.json'), 'utf8')).backends[ORIGIN]
   assert.deepEqual(state.folders, { '@T1': 'P1', designing: 'P1' })
+  rmSync(dir, { recursive: true, force: true })
+})
+
+// ⭐ A FOLDER A PUSH EMPTIED comes back with no `contents` at all, `{ $uuid, $schema }` (measured on
+// a local backend, 2026-12-08), and is found by its `$schema`. Found by its `contents` until then, it
+// was never banked: the copy went on naming the records it took out, and every later push asked to
+// remove them again and stopped without `--yes`.
+test('⭐ a push that empties the folder clears its placements, so the next push asks nothing', async () => {
+  const dir = tmpSite()
+  bind(dir, 'SITE')
+  const store = JSON.parse(readFileSync(join(dir, 'sync.json'), 'utf8'))
+  store.backends[ORIGIN].folders = { '@T1': 'P1', designing: 'P1' }
+  store.backends[ORIGIN].types = { T1: '@std/article' }
+  writeFileSync(join(dir, 'sync.json'), JSON.stringify(store))
+  const client = {
+    origin: ORIGIN,
+    updateSiteContent: async () => ok(finalized([{ index: 0, uuid: 'SITE', changed: true }])),
+    pushFolder: async () =>
+      ok(finalized([{ index: 0, uuid: 'FOLDER', changed: true, document: { $uuid: 'FOLDER', $schema: '@uniweb/folder' } }]))
+  }
+  const pkg = siteOnlyPkg({
+    siteContentUuid: 'SITE',
+    records: { buffer: Buffer.from('c'), entityCount: 1, models: ['@uniweb/folder'], index: [{ kind: 'folder' }] }
+  })
+  const { report } = makeReport()
+  const res = await pushSyncPackages({ client, siteDir: dir, pkg, report })
+  assert.equal(res.exitCode, 0)
+  const state = JSON.parse(readFileSync(join(dir, 'sync.json'), 'utf8')).backends[ORIGIN]
+  assert.equal(state.folders, undefined)
+  assert.equal(state.types, undefined)
+  assert.deepEqual(readFolderItemUuids(dir, ORIGIN), {})
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -1961,7 +1993,7 @@ test('a file record’s entry uuid is banked by the file’s path', async () => 
             index: 0,
             uuid: 'FOLDER',
             changed: true,
-            document: { contents: [{ kind: 'file', name: 'brochure', file: { url: 'https://cdn.example/a1/base.pdf' }, $uuid: 'F1' }] }
+            document: { $schema: '@uniweb/folder', contents: [{ kind: 'file', name: 'brochure', file: { url: 'https://cdn.example/a1/base.pdf' }, $uuid: 'F1' }] }
           }
         ])
       )
