@@ -2758,9 +2758,11 @@ export async function pushSyncPackages({
           )
         }
       } else if (problem?.reason === 'template_records_not_copyable' && Array.isArray(problem.records)) {
-        // ⭐ A push asking to designate the site a template is refused whole when a record in its
-        // folder cannot be copied into the sites made from it — each named, with a `detail` written
-        // to be shown. Until 2026-09-28 this printed the raw problem document, cut at 800 characters.
+        // ⭐ A push asking to designate the site a template is refused when a record that a site made
+        // from it would copy cannot be copied — each named, with a `detail` written to be shown. The
+        // backend decides which records a copy takes (a sample, not necessarily every record in the
+        // folder), so this names what it names and counts nothing. Until 2026-09-28 this printed the
+        // raw problem document, cut at 800 characters.
         note(problem.title || 'These records cannot be copied into a template:')
         for (const r of problem.records) {
           note(`  ${r?.name ?? '(unnamed)'} — ${r?.detail || r?.reason || 'no reason given'}`)
