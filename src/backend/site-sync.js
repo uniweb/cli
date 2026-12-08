@@ -2415,6 +2415,44 @@ export function templateOutcome(payload) {
   return typeof v === 'string' && v.trim() ? v.trim() : null
 }
 
+/**
+ * What a push wrote, when the backend refused its designation after writing the content — or null.
+ *
+ * ⭐ A push asking `template: true` is checked twice, before the write and after it, since the push
+ * can change what a site made from the template would copy. A refusal at the second check
+ * (`template_records_not_copyable`) carries `written`: the body a `200` on that push would have carried
+ * about the write, `{ report, site }`, with no `template` [backend, 2026-12-08]. Present, the content
+ * was written and is this push's reply; absent, nothing was written. ⛔ Before then the refusal carried
+ * nothing of the write, so the CLI banked nothing, and the next push was refused as stale, naming the
+ * author's own edit as changed on both sides (measured against a local backend, 2026-12-08).
+ *
+ * @param {object|null} problem - a parsed refusal
+ * @returns {object|null} the reply the write would have had
+ */
+export function writtenDespiteRefusal(problem) {
+  if (problem?.reason !== 'template_records_not_copyable') return null
+  const written = problem.written
+  return written && typeof written === 'object' && !Array.isArray(written) ? written : null
+}
+
+/**
+ * The lines naming the records a site made from the template could not copy, each with the
+ * backend's `detail`, which is written to be shown. The backend decides which records a copy takes
+ * (a sample of what each page shows, not every record in the folder), so these name what it names
+ * and count nothing.
+ *
+ * @param {object} problem - a `template_records_not_copyable` refusal
+ * @returns {string[]}
+ */
+function notCopyableLines(problem) {
+  return [
+    problem.title || 'These records cannot be copied into a site made from this template:',
+    ...(Array.isArray(problem.records) ? problem.records : []).map(
+      (r) => `  ${r?.name ?? '(unnamed)'} — ${r?.detail || r?.reason || 'no reason given'}`
+    )
+  ]
+}
+
 /** The sentence for each state the backend can report. */
 const TEMPLATE_SAID = {
   designated: 'The backend designated this site as a template.',
@@ -2451,6 +2489,9 @@ export async function pushSyncPackages({
   // Whether the backend answered a lane with a refusal, rather than the request failing on the way:
   // a refused create made no site (`createSiteFromItsContent`).
   let refused = false
+  // Designations the backend refused after writing the content (`writtenDespiteRefusal`) — the
+  // content landed, so they are said, and fail the push, once every lane has banked its write.
+  const refusedAfterWrite = []
   // Records sent as drafts that the backend stored enabled — reported at the end.
   let draftsNotKept = []
   // ⭐ THE COMMIT THIS PUSH IS MADE FROM — sent with each lane, so the backend can name it on
@@ -2489,7 +2530,6 @@ export async function pushSyncPackages({
       return null
     }
     if (!res.ok) {
-      refused = true
       const body = await res.text().catch(() => '')
       // Two unrelated conflicts share HTTP 409, so branch on the machine-readable
       // `reason` — never on `detail`, which is prose the backend may reword.
@@ -2503,6 +2543,15 @@ export async function pushSyncPackages({
           /* not a problem document */
         }
       }
+      // ⭐ A DESIGNATION REFUSED AFTER THE CONTENT WAS WRITTEN: the refusal carries what a `200`
+      // would have said about the write, and that is this lane's reply. Every lane goes on and
+      // banks what it wrote, as after a `200`, and the push fails at the end, where it says so.
+      const writtenReply = writtenDespiteRefusal(problem)
+      if (writtenReply) {
+        refusedAfterWrite.push(problem)
+        return writtenReply
+      }
+      refused = true
       // A foundation the site may not take (`foundation_not_licensed`, a 403) or that this
       // backend does not have (`foundation_not_registered`) — said, with what to do next.
       // Before the credential branch below, which a 403 would otherwise reach.
@@ -2700,6 +2749,12 @@ export async function pushSyncPackages({
       })
       if (anotherClient) {
         for (const line of anotherClient) note(line)
+      } else if (res.status === 403 && typeof problem?.op === 'string' && typeof problem?.detail === 'string' && problem.detail) {
+        // ⭐ A 403 NAMING THE OPERATION is the backend refusing this account an operation on the
+        // site, which the credentials can't change: its `detail` says what to do. A push that would
+        // change whether the site is a template, from an account that may edit the site but not
+        // administer it, is refused so before anything is written [backend, 2026-12-08].
+        note(problem.detail)
       } else if (res.status === 401 || (res.status === 403 && typeof problem?.reason !== 'string')) {
         note(
           "Credentials weren't accepted — log in again (`uniweb login --server <url>`), or check UNIWEB_TOKEN."
@@ -2758,15 +2813,11 @@ export async function pushSyncPackages({
           )
         }
       } else if (problem?.reason === 'template_records_not_copyable' && Array.isArray(problem.records)) {
-        // ⭐ A push asking to designate the site a template is refused when a record that a site made
-        // from it would copy cannot be copied — each named, with a `detail` written to be shown. The
-        // backend decides which records a copy takes (a sample, not necessarily every record in the
-        // folder), so this names what it names and counts nothing. Until 2026-09-28 this printed the
-        // raw problem document, cut at 800 characters.
-        note(problem.title || 'These records cannot be copied into a template:')
-        for (const r of problem.records) {
-          note(`  ${r?.name ?? '(unnamed)'} — ${r?.detail || r?.reason || 'no reason given'}`)
-        }
+        // ⭐ A designation refused before the write — with no `written` (`writtenDespiteRefusal`) — is
+        // the whole push refused, each record that could not be copied named (`notCopyableLines`).
+        // Until 2026-09-28 this printed the raw problem document, cut at 800 characters.
+        notCopyableLines(problem).forEach((line) => note(line))
+        note('Nothing was written.')
         return null
       } else if (res.status === 409 && (problem?.title || problem?.detail)) {
         // ⛔ A 409 names its own cause — a reference the store refuses, a rule of the record's type,
@@ -3180,7 +3231,14 @@ export async function pushSyncPackages({
   // then bank the post-write tokens so the NEXT push carries a current base.
   // Entities absent from finalized[] (skipped, or not editable) keep their cached
   // value — absence is not invalidation.
-  writeSyncCache(siteDir, client.origin, hashes, applied)
+  // ⭐ After a designation refused once the content was written, everything is banked as after a
+  // `200` except the site-content's hashes: the next push sends the site's content again, and with
+  // it `template: true`, which the backend checks again. Banked, the next push would skip it and
+  // never ask.
+  const banked = refusedAfterWrite.length
+    ? Object.fromEntries(Object.entries(hashes || {}).filter(([key]) => !key.startsWith('@uniweb/site-content ')))
+    : hashes
+  writeSyncCache(siteDir, client.origin, banked, applied)
   // A record that named a record this push created is banked as the next push will send
   // it — by that record's uuid, which the back-fill above just recorded.
   if (records && pkg.namesNew?.length) {
@@ -3209,6 +3267,14 @@ export async function pushSyncPackages({
     note(`Changed on the backend by someone else, not in your files yet: ${paths.join(', ')}`)
     note('Take them with `uniweb refresh` (or `uniweb pull`). Until then, pushing leaves them as they are.')
   }
+  // ⛔ A DESIGNATION REFUSED AFTER THE WRITE FAILS THE PUSH, here, for the reason a draft does
+  // below: the content landed and is banked, and what the author asked for was not done, so a
+  // publish must not go live on top of it.
+  for (const problem of refusedAfterWrite) {
+    error("This push's content was written, but the backend did not make the site a template.")
+    notCopyableLines(problem).forEach((line) => note(line))
+    note('The site is not a template. The next push asks again.')
+  }
   // ⛔ A DRAFT THE BACKEND STORED ENABLED FAILS THE PUSH, and only here, after every
   // piece of sync state above is banked: the push itself happened, and the next one must
   // see it. What must not happen is a publish that goes live on top of it, which is why
@@ -3225,5 +3291,5 @@ export async function pushSyncPackages({
     )
     return { exitCode: 1, boundSiteUuid, finalizedTotal, wrote, complete: true }
   }
-  return { exitCode: 0, boundSiteUuid, finalizedTotal, wrote, complete: true }
+  return { exitCode: refusedAfterWrite.length ? 1 : 0, boundSiteUuid, finalizedTotal, wrote, complete: true }
 }

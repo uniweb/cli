@@ -22,6 +22,7 @@ import yaml from 'js-yaml'
 import {
   extractFinalized,
   templateOutcome,
+  writtenDespiteRefusal,
   pushSyncPackages,
   createSiteFromItsContent,
   clearRemoteSyncStateIfUnbound,
@@ -2038,6 +2039,103 @@ test('a 422 template refusal names each record it cannot copy, in the backend\'s
   assert.match(out, /personal-book — `personal-book` belongs to another workspace/)
   // ⛔ Not the raw problem document it printed until 2026-09-28.
   assert.doesNotMatch(out, /"reason":"template_records_not_copyable"/)
+  // With no `written`, the refusal came before the write.
+  assert.match(out, /Nothing was written/)
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('writtenDespiteRefusal: the reply a designation refused after the write carries, and nothing else', () => {
+  const written = { report: { finalized: [] }, site: { composite_uuid: 'C1', content_entity_uuid: 'S1' } }
+  assert.equal(writtenDespiteRefusal({ reason: 'template_records_not_copyable', records: [], written }), written)
+  // CONTROLS — no `written` is a refusal before the write; another refusal's is not read.
+  assert.equal(writtenDespiteRefusal({ reason: 'template_records_not_copyable', records: [] }), null)
+  assert.equal(writtenDespiteRefusal({ reason: 'stale_base', written }), null)
+  assert.equal(writtenDespiteRefusal(null), null)
+})
+
+test("⭐ a designation refused after the write banks the write as a 200's is banked, sends the site's content again next time, and fails the push", async () => {
+  // As backend declared it (2026-12-08): a push asking `template: true` is checked again once its
+  // content is written, and a refusal then carries `written`, the reply a `200` would have carried
+  // about the write, with no `template`. ⛔ Until then the CLI banked nothing of such a push, and the
+  // next one was refused as stale until a pull (measured against a local backend, 2026-12-08).
+  const dir = tmpSite()
+  const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  g('init', '-q')
+  g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'base')
+  const head = g('rev-parse', 'HEAD').trim()
+  mergeBaseVersions(dir, ORIGIN, { S1: 'V0' })
+  const sent = siteDoc([held('pricing', 'A edited this')])
+  const problem = {
+    status: 422,
+    title: 'Template Records Not Copyable',
+    detail: "A record a site made from this template would copy cannot be copied. This push's content was written; the site is not a template.",
+    reason: 'template_records_not_copyable',
+    records: [{ name: 'personal-book', entity: '01a0e8f4', reason: 'outside_workspace', detail: '`personal-book` belongs to another workspace' }],
+    written: {
+      ...finalized([{ index: 0, uuid: 'S1', changed: true, version: 'V1', item_versions: {}, document: asStored(sent) }]),
+      site: { composite_uuid: 'C1', content_entity_uuid: 'S1' }
+    }
+  }
+  let folderPushed = false
+  const client = {
+    origin: ORIGIN,
+    updateSiteContent: async () => fail(422, JSON.stringify(problem)),
+    pushFolder: async () => {
+      folderPushed = true
+      return ok(finalized([{ index: 0, uuid: 'F1', changed: true, version: 'FV1' }]))
+    }
+  }
+  const { report, calls } = makeReport()
+  const res = await pushSyncPackages({
+    client,
+    siteDir: dir,
+    report,
+    pkg: {
+      ...siteOnlyPkg({ siteContentUuid: 'S1', hashes: { '@uniweb/site-content site': 'h1', '@uniweb/folder f': 'h2' } }),
+      siteContent: { ...siteOnlyPkg().siteContent, buffer: uwxOf(sent) },
+      records: { buffer: Buffer.from('c'), entityCount: 1, models: ['@uniweb/folder'], index: [{ kind: 'folder' }] }
+    }
+  })
+  assert.equal(res.exitCode, 1, 'what the author asked for was not done, so a publish stops here')
+  assert.equal(res.complete, true, 'every lane landed')
+  assert.ok(folderPushed, 'the records lane went on')
+  // The write is banked as a 200's is: its version, for the next push's base, and the commit as
+  // this copy's sync point.
+  assert.equal(readBaseVersions(dir, ORIGIN).S1, 'V1')
+  assert.equal(readSyncPoint(dir, ORIGIN), head)
+  // …but not the site-content's hash, so the next push sends `template: true` again, and the
+  // backend checks it again.
+  assert.deepEqual(readSyncCache(dir, ORIGIN), { '@uniweb/folder f': 'h2' })
+  const said = [...calls.error, ...calls.note].join('\n')
+  assert.match(said, /content was written, but the backend did not make the site a template/)
+  assert.match(said, /personal-book — `personal-book` belongs to another workspace/)
+  assert.match(said, /The next push asks again/)
+  assert.doesNotMatch(said, /Nothing was written|push rejected/)
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test("⭐ a 403 naming the operation is said in the backend's words, not as the credentials — an editor's push changing `template`", async () => {
+  // As backend declared it (2026-12-08): refused before anything is written.
+  // ⛔ Until then the CLI read every 403 with no `reason` as the credentials.
+  const refusal = {
+    title: 'Forbidden',
+    detail:
+      '`template` in `site.yml` changes whether this site is offered as a template, which takes an administrator of the site: ask one to push it, or push it without `template`',
+    op: 'admin',
+    target: 'entity 01a0e8f4'
+  }
+  const { report, calls } = makeReport()
+  const dir = tmpSite()
+  const res = await pushSyncPackages({
+    client: { origin: ORIGIN, updateSiteContent: async () => fail(403, JSON.stringify(refusal)) },
+    siteDir: dir,
+    report,
+    pkg: siteOnlyPkg({ siteContentUuid: 'S1' })
+  })
+  assert.equal(res.exitCode, 1)
+  const said = calls.note.join('\n')
+  assert.match(said, /takes an administrator of the site: ask one to push it, or push it without `template`/)
+  assert.doesNotMatch(said, /Credentials weren't accepted/)
   rmSync(dir, { recursive: true, force: true })
 })
 
