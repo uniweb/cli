@@ -8,7 +8,8 @@
  * question with nothing saying so.
  *
  * `uniweb i18n extract --records-only` writes that record manifest, and fails only when there is
- * nothing to write: no record strings and no manifest.
+ * nothing to write: no record strings and no manifest. `uniweb i18n generate --records-only`
+ * starts each language's record file beside it, as `generate` does the page files.
  */
 
 import { test } from 'node:test'
@@ -145,6 +146,44 @@ test('audit --records-only audits the record translations', () => {
     const pages = run(['i18n', 'audit', 'es', '--verbose', '--target', root])
     assert.match(pages.out, /Valid:\s+1 \(50%\)/)
     assert.doesNotMatch(pages.out, /cccc9999/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('generate --records-only starts the record file of each language from the record manifest', () => {
+  const root = site()
+  try {
+    rmSync(join(root, 'locales/records/es.json'))
+    const made = run(['i18n', 'generate', 'es', '--records-only', '--target', root])
+    assert.equal(made.code, 0, made.err)
+    const records = JSON.parse(readFileSync(join(root, 'locales/records/es.json'), 'utf8'))
+    assert.deepEqual(records, { bbbb0001: 'Hello', bbbb0002: 'World', bbbb0003: 'Again' })
+
+    // CONTROL — the page file is the pages' alone, as it was
+    assert.deepEqual(JSON.parse(readFileSync(join(root, 'locales/es.json'), 'utf8')), { aaaa0001: 'Inicio' })
+
+    // A second run keeps what is translated and adds only what is missing
+    writeFileSync(join(root, 'locales/records/es.json'), JSON.stringify({ bbbb0001: 'Hola' }))
+    assert.equal(run(['i18n', 'generate', 'es', '--records-only', '--target', root]).code, 0)
+    assert.deepEqual(JSON.parse(readFileSync(join(root, 'locales/records/es.json'), 'utf8')), {
+      bbbb0001: 'Hola',
+      bbbb0002: 'World',
+      bbbb0003: 'Again',
+    })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('generate --records-only with no record manifest names the extract that writes one', () => {
+  const root = site()
+  try {
+    rmSync(join(root, 'locales/records'), { recursive: true })
+    const result = run(['i18n', 'generate', 'es', '--records-only', '--target', root])
+    assert.notEqual(result.code, 0)
+    assert.match(result.out + result.err, /No record manifest found\. Run "uniweb i18n extract --records-only"/)
+    assert.ok(!existsSync(join(root, 'locales/records/es.json')))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

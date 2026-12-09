@@ -446,6 +446,10 @@ export function starterValue(unit) {
  *   uniweb i18n generate           Generate all configured locales
  *   uniweb i18n generate --empty   Use empty strings instead of source text
  *   uniweb i18n generate --force   Overwrite existing files entirely
+ *   uniweb i18n generate --records-only   The record strings' files, in locales/records/
+ *
+ * ⛔ Until 2026-12-09 it read only the page manifest, whatever the flag, so a site's record
+ * strings, extracted to locales/records/manifest.json, had no command to start their files.
  */
 async function runInit(siteRoot, config, args) {
   const useEmpty = args.includes('--empty')
@@ -454,12 +458,14 @@ async function runInit(siteRoot, config, args) {
   // Collect locale codes from positional args (skip flags)
   const positionalLocales = args.filter((a) => !a.startsWith('-'))
 
-  // Read manifest
-  const localesPath = join(siteRoot, config.localesDir)
+  // Read the manifest: the page strings', or with --records-only the record strings', whose
+  // locale files sit beside it in locales/records/.
+  const scope = translationScope(config, args)
+  const localesPath = join(siteRoot, scope.dir)
   const manifestPath = join(localesPath, 'manifest.json')
 
   if (!existsSync(manifestPath)) {
-    error('No manifest found. Run "uniweb i18n extract" first to generate one.')
+    error(`No ${scope.noun} found. Run "${scope.extract}" first to generate one.`)
     process.exit(1)
   }
 
@@ -549,7 +555,7 @@ async function runInit(siteRoot, config, args) {
   log(`\n${colors.dim}Next steps:`)
   log(`  1. Edit locale files to add translations`)
   log(`  2. Run 'uniweb build' to build with translations`)
-  log(`  3. Run 'uniweb i18n status' to check coverage${colors.reset}`)
+  log(`  3. Run 'uniweb i18n status${scope.records ? ' --records-only' : ''}' to check coverage${colors.reset}`)
 }
 
 /**
@@ -1887,7 +1893,7 @@ ${colors.bright}Options:${colors.reset}
   --freeform           (status/prune) Include free-form translation status
   --json               (status) Output as JSON for translation tools
   --by-page            (status --missing) Group missing strings by page
-  --records-only   (extract/status/audit) Process only records
+  --records-only   (extract/generate/status/audit) Process only records
   --no-records     (extract/status/audit) Skip records (pages only)
   --all-stale          (update-hash) Update all stale translations at once
   --write              (words) Write the type's words into each section that holds no block
