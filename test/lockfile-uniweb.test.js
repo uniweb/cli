@@ -15,7 +15,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { lockedUniwebPackages, liftCommand, liftMoves } from '../src/utils/lockfile-uniweb.js'
+import { lockedUniwebPackages, liftCommand, liftMoves, heldBack } from '../src/utils/lockfile-uniweb.js'
 
 const workspace = (files) => {
   const dir = mkdtempSync(join(tmpdir(), 'uniweb-lift-'))
@@ -117,4 +117,34 @@ test('what moved: each package whose versions changed, and none that stayed', ()
     { name: '@uniweb/semantic-parser', from: ['1.13.2'], to: ['1.13.3'] },
   ])
   assert.deepEqual(liftMoves(after, after), [])
+})
+
+// Measured 2026-12-09, updating to 1.42.17: build 1.28.8's `~1.5.15` was met by the locked
+// content-reader 1.5.15, nothing the install brought held 1.5.16, so `pnpm dedupe` had nothing to drop
+// 1.5.15 for, and 52 of 58 updated lockfiles kept it while a new project resolved 1.5.16.
+test('held back: a patch the registry has in the line the lockfile holds, and never a new minor', () => {
+  const locked = new Map([
+    ['@uniweb/content-reader', ['1.5.15']],
+    ['@uniweb/kit', ['1.8.4']],
+  ])
+  const published = new Map([
+    ['@uniweb/content-reader', ['1.5.14', '1.5.15', '1.5.16', '1.6.0']],
+    ['@uniweb/kit', ['1.8.3', '1.8.4', '1.9.0']],
+  ])
+  assert.deepEqual(heldBack(locked, published), [{ name: '@uniweb/content-reader', from: ['1.5.15'], to: '1.5.16' }])
+})
+
+test('held back: from every copy the lockfile holds, to the newest of the line of its newest', () => {
+  const locked = new Map([['@uniweb/core', ['1.6.11', '1.6.12']]])
+  const published = new Map([['@uniweb/core', ['1.6.11', '1.6.12', '1.6.13']]])
+  assert.deepEqual(heldBack(locked, published), [{ name: '@uniweb/core', from: ['1.6.11', '1.6.12'], to: '1.6.13' }])
+})
+
+test('held back: nothing for a pre-release, nor for a package the registry did not answer for', () => {
+  const locked = new Map([
+    ['@uniweb/core', ['1.6.12']],
+    ['@uniweb/schemas', ['1.9.0']],
+  ])
+  const published = new Map([['@uniweb/core', ['1.6.12', '1.6.13-beta.1']]])
+  assert.deepEqual(heldBack(locked, published), [])
 })

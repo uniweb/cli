@@ -11,9 +11,12 @@
  * new project's would.
  *
  * ⭐ WITH PNPM IT IS `pnpm dedupe`: it drops each older version the lockfile holds where a newer one
- * its range allows is installed, which is the case `update` leaves (its install brings the new version
- * through the packages it aligned, and keeps the old one beside it), and it leaves every other
- * resolution as it was. ⛔ Until 2026-11-11 (uniweb 1.32.0) it was `pnpm update <names> -r`, which
+ * its range allows is installed, and it leaves every other resolution as it was. `update`'s install
+ * brings a newer version through a package it aligned, and keeps the old one beside it. One that no
+ * package brings, a patch behind a range that didn't move, the caller brings itself: it asks the
+ * registry (`heldBack`), installs each such version once as the workspace root's own dependency, and
+ * then dedupes and puts the root's package.json back. ⛔ Until 2026-12-09 nothing brought those, and an
+ * updated project kept them. ⛔ Until 2026-11-11 (uniweb 1.32.0) it was `pnpm update <names> -r`, which
  * resolves every dependency of every workspace package again: a local foundation or library a
  * project takes as `file:`, whose package.json declares a peer its dependent doesn't have, came back
  * as an installed copy instead of a link, so `uniweb dev` imported the copy and never saw an edit
@@ -30,6 +33,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFile } from 'node:child_process'
 import yaml from 'js-yaml'
 
 const LOCKFILES = { pnpm: 'pnpm-lock.yaml', npm: 'package-lock.json' }
@@ -140,6 +144,75 @@ export function liftCommand(pm, names) {
   if (pm === 'pnpm') return 'pnpm dedupe'
   if (pm === 'npm') return `npm update ${names.join(' ')}`
   return null
+}
+
+/**
+ * The @uniweb packages the lockfile holds older than a version their ranges allow, each with the newest
+ * that is: the newest published version with the major and minor of the newest version it holds, which
+ * the ranges the framework publishes (tildes) allow, as a caret does.
+ *
+ * ⭐ WHY THE REGISTRY IS ASKED. `pnpm dedupe` drops an older copy only for a newer one the lockfile
+ * already holds, and an install brings a newer one only through a package whose own range moved. A patch
+ * to a package the project reaches only through one whose range didn't move was in no install, so
+ * dedupe had nothing to drop the older copy for. Measured 2026-12-09, `uniweb update` to 1.42.17: 52 of
+ * 58 lockfiles kept content-reader 1.5.15 under build 1.28.8's `~1.5.15`, where a new project resolved
+ * 1.5.16, and the update said every package was the newest its range allows.
+ *
+ * @param {Map<string, string[]>} locked - each package with the versions the lockfile holds
+ * @param {Map<string, string[]>} published - each package with the versions the registry has
+ * @returns {Array<{ name: string, from: string[], to: string }>}
+ */
+export function heldBack(locked, published) {
+  const held = []
+  for (const [name, versions] of locked) {
+    const newestHeld = [...versions].sort(compareVersions).pop()
+    if (!newestHeld) continue
+    const line = newestHeld.split('.').slice(0, 2).join('.')
+    const newest = (published.get(name) || [])
+      .filter((v) => /^\d+\.\d+\.\d+$/.test(v) && v.split('.').slice(0, 2).join('.') === line)
+      .sort(compareVersions)
+      .pop()
+    if (newest && compareVersions(newest, newestHeld) > 0) held.push({ name, from: versions, to: newest })
+  }
+  return held
+}
+
+function compareVersions(a, b) {
+  const x = a.split('.').map(Number)
+  const y = b.split('.').map(Number)
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return (x[i] || 0) - (y[i] || 0)
+  return 0
+}
+
+/**
+ * Each named package's published versions, as the registry the workspace installs from answers: `npm
+ * view`, run in the workspace so its `.npmrc` applies. A name it can't answer for is left out, so an
+ * offline update lifts what the lockfile alone allows, as it did before it asked.
+ *
+ * @param {string[]} names
+ * @param {string} cwd
+ * @returns {Promise<Map<string, string[]>>}
+ */
+export async function publishedVersions(names, cwd) {
+  const ask = (name) =>
+    new Promise((resolve) => {
+      // Online: an absence npm cached minutes before a release would hide it. One try: offline, the
+      // update goes on at once with what the lockfile allows.
+      const args = ['view', name, 'versions', '--json', '--prefer-online', '--fetch-retries=0']
+      execFile('npm', args, { cwd, timeout: 30_000, encoding: 'utf8' }, (err, stdout) => {
+        if (err) return resolve(null)
+        try {
+          const versions = JSON.parse(stdout)
+          resolve([name, Array.isArray(versions) ? versions : [versions]])
+        } catch {
+          resolve(null)
+        }
+      })
+    })
+  // Four at a time: each answer is an npm process of its own.
+  const answers = []
+  for (let i = 0; i < names.length; i += 4) answers.push(...(await Promise.all(names.slice(i, i + 4).map(ask))))
+  return new Map(answers.filter(Boolean))
 }
 
 /**

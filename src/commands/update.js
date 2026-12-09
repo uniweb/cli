@@ -48,7 +48,14 @@ import { spawn } from 'node:child_process'
 import prompts from 'prompts'
 
 import { findUniwebWorkspace, getWorkspacePackages } from '../utils/workspace.js'
-import { lockedUniwebPackages, liftCommand, liftMoves, installBehindLockfile } from '../utils/lockfile-uniweb.js'
+import {
+  lockedUniwebPackages,
+  liftCommand,
+  liftMoves,
+  installBehindLockfile,
+  heldBack,
+  publishedVersions
+} from '../utils/lockfile-uniweb.js'
 import {
   readAgentsVersion,
   refreshAgentsContent,
@@ -194,8 +201,10 @@ async function workspaceManifests(workspaceDir) {
  *
  * @param {string} workspaceDir
  * @param {'pnpm'|'npm'|'yarn'} pm
+ * @param {Array<{ name: string, from: string[], to: string }>} [held] - what the registry says the
+ *   lockfile holds back, when the caller asked it already
  */
-async function liftUniwebPackages(workspaceDir, pm) {
+async function liftUniwebPackages(workspaceDir, pm, held) {
   if (pm === 'yarn') {
     log(
       `${colors.dim}A package reached only through another stays as yarn locked it: ${colors.reset}${colors.cyan}yarn up -R '@uniweb/*'${colors.reset}${colors.dim} (berry) or ${colors.reset}${colors.cyan}yarn upgrade${colors.reset}${colors.dim} (classic) moves it.${colors.reset}`
@@ -207,11 +216,37 @@ async function liftUniwebPackages(workspaceDir, pm) {
   const names = before ? [...before.keys()] : []
   const cmd = liftCommand(pm, names)
   if (!cmd) return
+  const published = await publishedVersions(names, workspaceDir)
+  held ??= heldBack(before, published)
 
   const manifests = await workspaceManifests(workspaceDir)
   info(
     `Moving each @uniweb package the lockfile holds to the newest its range allows: ${colors.cyan}${liftCommandShort(pm, names.length)}${colors.reset}`
   )
+
+  // A version no install brought, a patch behind a range that didn't move, is one dedupe can't drop
+  // the older copy for until something installs it: the workspace's root takes it as its own for one
+  // install. Its package.json goes back below, with the other files a package manager rewrote.
+  if (pm === 'pnpm' && held.length) {
+    const root = manifests.find(({ path }) => path === join(workspaceDir, 'package.json'))
+    const pkg = root ? JSON.parse(root.text) : null
+    const declared = (name) =>
+      ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].some((field) => pkg?.[field]?.[name])
+    const bring = held.filter(({ name }) => !declared(name))
+    if (pkg && bring.length) {
+      pkg.devDependencies = { ...pkg.devDependencies, ...Object.fromEntries(bring.map(({ name, to }) => [name, to])) }
+      writeJsonPreservingStyle(root.path, pkg, root.text)
+      const install = installAfterEditCmd(pm)
+      const brought = await runCommand(install, workspaceDir)
+      if (brought !== 0) {
+        writeFileSync(root.path, root.text)
+        warn(
+          `Installing ${bring.map(({ name, to }) => `${name}@${to}`).join(', ')} failed (exit ${brought}), so the lockfile keeps the versions it held.`
+        )
+      }
+    }
+  }
+
   const code = await runCommand(cmd, workspaceDir)
   if (code !== 0) {
     warn(
@@ -240,17 +275,60 @@ async function liftUniwebPackages(workspaceDir, pm) {
 
   const after = lockedUniwebPackages(workspaceDir, pm)
   const moves = after ? liftMoves(before, after) : []
-  if (!moves.length) {
-    success('Every @uniweb package was already the newest its range allows.')
-  } else {
+  const stays = after ? heldBack(after, published) : []
+  const unasked = names.filter((name) => !published.has(name))
+  if (moves.length) {
     success(
       `Moved ${moves.length} @uniweb package${moves.length === 1 ? '' : 's'} to the newest ${moves.length === 1 ? 'its range allows' : 'their ranges allow'}:`
     )
     for (const { name, from, to } of moves) {
       log(`  ${name}  ${colors.dim}${from.join(', ') || 'none'} →${colors.reset} ${to.join(', ') || 'none'}`)
     }
+  } else if (!stays.length && !unasked.length) {
+    success('Every @uniweb package was already the newest its range allows.')
+  }
+  for (const { name, from, to } of stays) {
+    warn(`${name} stays at ${from.join(', ')}, though ${to} is published: a package in the workspace may ask for exactly that version.`)
+  }
+  if (unasked.length) {
+    log(
+      `${colors.dim}The registry didn't answer for ${unasked.length} package${unasked.length === 1 ? '' : 's'} (${unasked.join(', ')}), so a newer patch of ${unasked.length === 1 ? 'it' : 'them'} may be published: run ${colors.reset}${colors.cyan}uniweb update${colors.reset}${colors.dim} again online.${colors.reset}`
+    )
   }
   log('')
+}
+
+/**
+ * Move the @uniweb packages the lockfile holds older than their ranges allow, when the declared
+ * versions are aligned: a patch released since the project last updated, behind a range that didn't
+ * move, which a new project would resolve. Say which, then move them as the rest of this command
+ * installs, `--yes` moving them, a run with no terminal saying how, and otherwise asking.
+ */
+async function liftWhenHeld({ installPm, workspaceDir, hasYes, nonInteractive, dryRun }) {
+  if (installPm === 'yarn') return
+  const locked = lockedUniwebPackages(workspaceDir, installPm)
+  if (!locked?.size) return
+  const held = heldBack(locked, await publishedVersions([...locked.keys()], workspaceDir))
+  if (!held.length) return
+  warn('The lockfile holds @uniweb packages older than their ranges allow:')
+  for (const { name, from, to } of held) log(`  ${name}  ${colors.dim}${from.join(', ')} →${colors.reset} ${to}`)
+  if (dryRun) {
+    log(`${colors.dim}Dry-run: would move them.${colors.reset}`)
+    log('')
+    return
+  }
+  let go = hasYes
+  if (!go && nonInteractive) {
+    info(`${colors.dim}Non-interactive — to move them, re-run with${colors.reset} ${colors.cyan}--yes${colors.reset}`)
+    log('')
+    return
+  }
+  if (!go) {
+    const answer = await prompts({ type: 'confirm', name: 'go', message: 'Move them now?', initial: true })
+    go = !!answer.go
+  }
+  log('')
+  if (go) await liftUniwebPackages(workspaceDir, installPm, held)
 }
 
 /**
@@ -596,6 +674,11 @@ export async function update(args = []) {
         const behind = installPm ? installBehindLockfile(workspaceDir, installPm) : null
         if (behind?.length) {
           installRan = await installToTheLockfile({ behind, installPm, workspaceDir, hasYes, nonInteractive, dryRun })
+        }
+        // A patch released since the project's last update, behind a range that didn't move, is
+        // something aligned versions say nothing about, so the registry is asked here too.
+        if (installPm && (!behind?.length || installRan)) {
+          await liftWhenHeld({ installPm, workspaceDir, hasYes, nonInteractive, dryRun })
         }
       }
       log('')
