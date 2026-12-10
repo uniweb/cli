@@ -210,6 +210,24 @@ test('⭐ init-freeform finds a section nested in another', () =>
     assert.equal(manifestOf(root)['pages/about/detail.md'].hash, computeSourceHash(doc('In detail')))
   }))
 
+// ⛔ A PARAMETRIC PAGE WAS FOUND ONLY AS `pages/blog/:slug`, its route as written: a directory no
+// page has, which Windows cannot create. Its translations sit under its directory's name, as the
+// build reads them (`freeformPathsFor`, 2026-12-09).
+test('⭐ init-freeform finds a parametric page’s section by its directory’s name', () =>
+  withSite({}, (root) => {
+    const w = (rel, body) => {
+      mkdirSync(join(root, rel, '..'), { recursive: true })
+      writeFileSync(join(root, rel), body)
+    }
+    w('pages/blog/page.yml', 'title: Blog\n')
+    w('pages/blog/[slug]/page.yml', 'title: Post\n')
+    w('pages/blog/[slug]/article.md', 'The article\n')
+    const { code, out, err } = run(['i18n', 'init-freeform', 'es', 'pages/blog/[slug]', 'article', '--target', root])
+    assert.equal(code, 0, `${out}${err}`)
+    assert.equal(readFileSync(join(root, 'locales/freeform/es/pages/blog/[slug]/article.md'), 'utf8').trim(), 'The article')
+    assert.equal(manifestOf(root)['pages/blog/[slug]/article.md'].hash, computeSourceHash(doc('The article')))
+  }))
+
 // ⛔ PLAIN `status` COUNTED ONLY THE STRINGS. It said 100% over a free-form translation gone
 // stale, and the hint that sends people to it says it lists what is left (2026-10-27).
 const plain = (out) => out.replace(/\x1b\[[0-9;]*m/g, '')

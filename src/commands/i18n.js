@@ -16,7 +16,7 @@
  * prompts for selection.
  */
 
-import { resolve, join, dirname, basename, relative } from 'node:path'
+import { resolve, join, dirname, basename, relative, posix } from 'node:path'
 import { existsSync } from 'node:fs'
 import {
   readFile,
@@ -1204,7 +1204,7 @@ async function runInitFreeform(siteRoot, config, args) {
   const freeformDir = join(localesPath, 'freeform', locale)
 
   // Determine target file path
-  const relativePath = `${pathType}/${sectionId}.md`
+  const relativePath = posix.normalize(`${pathType}/${sectionId}.md`)
   const targetPath = join(freeformDir, relativePath)
 
   // Check if already exists
@@ -1222,15 +1222,15 @@ async function runInitFreeform(siteRoot, config, args) {
     let sourceHash = null
 
     if (pathType.startsWith('pages/') || pathType.startsWith('page-ids/')) {
-      // Find section in pages
-      const isPageId = pathType.startsWith('page-ids/')
-      const pageIdentifier = pathType.replace(/^(pages|page-ids)\//, '')
+      // ⭐ THE PAGE WHOSE TRANSLATION IS READ FROM THIS PATH, by the rule the build reads it by
+      // (`freeformPathsFor`): by its id, or by its route with each parameter written as its
+      // directory names it (`pages/blog/[slug]`). ⛔ Until 2026-12-09 this compared the route as
+      // written, so a parametric page was found only as `pages/blog/:slug`.
+      const { freeformPathsFor } = await import('@uniweb/build/i18n')
       const siteContent = await collectSourceContent(siteRoot)
 
       for (const page of siteContent.pages || []) {
-        const match = isPageId
-          ? page.id === pageIdentifier
-          : normalizeRoute(page.route) === pageIdentifier
+        const match = freeformPathsFor({ stableId: sectionId }, page).includes(relativePath)
 
         if (match) {
           // A section nested in another (a column of Columns, an `@` file) is found as well: the
@@ -1312,13 +1312,6 @@ async function runInitFreeform(siteRoot, config, args) {
     error(`Failed to initialize free-form translation: ${err.message}`)
     process.exit(1)
   }
-}
-
-/**
- * Normalize route for comparison (remove leading/trailing slashes)
- */
-function normalizeRoute(route) {
-  return route.replace(/^\/|\/$/g, '')
 }
 
 /**
@@ -1445,7 +1438,7 @@ async function runUpdateHash(siteRoot, config, args) {
         process.exit(1)
       }
 
-      const relativePath = `${pathType}/${sectionId}.md`
+      const relativePath = posix.normalize(`${pathType}/${sectionId}.md`)
       const currentHash = sourceHashes[relativePath]
 
       if (!currentHash) {
