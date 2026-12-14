@@ -111,7 +111,7 @@ teams:                       # founded empty; people join them in the backend's 
 access:
   '@/vehicle':
     add: [sales]             # who adds entries: open (every signed-in account) · [teams] · [] (the operator alone)
-    all: { sales: edit }     # every entry of the type, not only one's own: <team> or members → read | edit
+    all: { sales: edit }     # every entry of the type, not only one's own: <team> or members → read | edit; a team → admin
   '@/request': { add: open } # each member keeps their own
 publicQueries:               # what visitors who aren't signed in may read, drafts aside
   '@/vehicle': { whole: true, where: { status: { in: [available, pending] } } }   # whole is required; false = briefs
