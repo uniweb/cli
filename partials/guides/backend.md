@@ -241,9 +241,11 @@ const { step, status, error, confirm } = useMailedLink()
 ```jsx
 const { status, owner, grants, grant, revoke, leave, working } = useAccess({ schema: '@/course', uuid: course.uuid })
 // status 'ready' for whoever administers it; 'forbidden' → draw nothing
-await grant({ handle: 'sam' }, 'read')     // or an account id
-await revoke(grants[0])
+await grant({ handle: 'sam' }, 'read')     // or { email }, or an account id
+await revoke(grants[0])                    // or an offer among `pending`
 ```
+
+By `{ email }` it reaches the account that verified that address on the engine. An organization's entry (what a member creates lands in the organization) refuses an address nobody there verified, `error.reason === ACCESS_REASON.emailReachesNoAccount`, and their handle still works. For an entry of no organization, an address with no account is emailed an offer instead (`outcome: 'offer'`, not `'grant'`), listed in `pending` until claimed through `useMailedLink`'s `offer` step or revoked.
 
 Giving access is a person's decision through your UI — not a grant per entry from code; for "the course's staff read every submission" declare `readable_with` on the schema. Giving again replaces (`read` after `edit` lowers). An entry given to the viewer lists with `via: 'grant'`; `leave()` gives it up.
 
