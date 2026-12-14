@@ -262,7 +262,7 @@ extensions: ['@acme/fx@0.3.1']
 
 **Visibility flags:** `hidden: true` hides it wherever a page is shown (the published site, the app's preview and `uniweb dev`; `uniweb dev --hidden` shows it, marked; on a page it takes the pages below with it; on a section it's also kept from the component's params and takes its children with it); `hideIn: ['*']` or `[header]` controls nav placement only; `knowledge: true` is a different audience (below). An authored `pages/404/` needs no flag — `hidden: true` there makes it a draft and the site falls back to the generic 404.
 
-**SEO and social cards.** Site-wide defaults in `site.yml`; any page overrides per field in `page.yml` (page wins, site fills gaps). Each page's static `<head>` carries Open Graph, Twitter Card, canonical, robots, and hreflang on a multilingual site. Set the social `image` once at site level — a 1200×630 JPEG/PNG. The site's `description` is the home page's; each page's own reads best under ~160 characters. A `head.html` tag of the same name is replaced. `uniweb doctor` checks the image and descriptions.
+**SEO and social cards.** Site-wide defaults in `site.yml`; any page overrides per field in `page.yml` (page wins, site fills gaps). Each page's static `<head>` carries Open Graph, Twitter Card, canonical, robots, and hreflang on a multilingual site. Set the social `image` once at site level — a 1200×630 JPEG/PNG. The site's `description` is the home page's; each page's own reads best under ~160 characters. A `head.html` tag of the same name is replaced. `uniweb doctor` checks the image and descriptions. A verification code a service gives the site's owner (Google Search Console, Bing, an ad network) goes in `seo.verification`, the tag's name to its code, or to a list of codes: the home page's head carries it on every host, which a tag in `head.html` doesn't.
 
 ```yaml
 # site.yml
@@ -273,6 +273,8 @@ seo:
   origin: https://acme.com       # scheme + host only; set where no host states the address
   image: /og-default.png
   noindex: false                 # true keeps the whole site out of search
+  verification:                  # on the home page only
+    google-site-verification: 6Hx9kQ…
 # page.yml
 seo:
   image: /og-about.png
