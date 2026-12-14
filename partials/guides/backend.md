@@ -41,11 +41,13 @@ await writer.create({ title: 'Keynote' }, { section: 'sessions', position: 'last
 await writer.update(itemId, { ...item.data, room: 'Hall A' })   // whole-data replace — spread what you aren't editing
 await writer.move(itemId, { after: previousItemId })            // 'first', 'last' or { after } — never an index
 await writer.remove(itemId)
+await writer.setDraft(true)                                      // off every public query; setDraft(false) shows it again
 ```
 
 - `section` is required on `create`: an entity has several, and a rule declared on one (insert-only) doesn't reach an item that landed in another. A schema written with flat `fields:` has one section, named `brief`: `create(data, { section: 'brief' })`.
 - Ordering is the server's; never compute an order number.
 - A conflict (`error.kind === 'conflict'`: someone changed the item since it was shown) is reported, not retried — a retry would overwrite a change nobody looked at. Tell the person.
+- **A draft is an entry kept off the public side.** `setDraft(true)`, or `setEntityDraft({ schema, uuid, draft })` outside a component, leaves it out of every public query, whatever `publicQueries` opens of its type; members who may read it still do, and its row says `disabled: true`. That one switch is how a member keeps an entry, of any type, off the public pages: members read what access gives them, and visitors read `publicQueries` less the drafts, so a type needs no field of its own saying who may see an entry. Its owner sets it; someone it is shared with, even to edit, is refused (`forbidden`).
 
 ## Rich text a member writes
 
@@ -111,7 +113,7 @@ access:
     add: [sales]             # who adds entries: open (every signed-in account) · [teams] · [] (the operator alone)
     all: { sales: edit }     # every entry of the type, not only one's own: <team> or members → read | edit
   '@/request': { add: open } # each member keeps their own
-publicQueries:               # what visitors who aren't signed in may read
+publicQueries:               # what visitors who aren't signed in may read, drafts aside
   '@/vehicle': { whole: true, where: { status: { in: [available, pending] } } }   # whole is required; false = briefs
 integrations:                # by a mapping the foundation declares in src/mappings/<name>.yml
   meta-catalog: { mapping: '@/vehicle-to-meta', channel: feed, trigger: on_fetch, enabled: true }
