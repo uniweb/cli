@@ -44,6 +44,8 @@ test('`org create <another handle>` creates it', async () => {
   const run = await runVerb(tmp('uw-org-'), org, ['create', 'acme'], { env: ENV, respond: backend.respond })
   assert.equal(run.exitCode, 0)
   assert.deepEqual(backend.posts, [{ handle: 'acme' }])
+  // It is made with no name, and an organization is billed under its name.
+  assert.match(run.output, /Give it a name in the Uniweb app.*before you pay for a site under it/)
 })
 
 test('`org list` names your personal scope, and an org named after you only once', async () => {

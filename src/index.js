@@ -2375,7 +2375,9 @@ ${colors.bright}Usage:${colors.reset}
   uniweb org create <handle>
 
 ${colors.bright}list${colors.reset} gives your personal scope and the organizations you are a member of.
-${colors.bright}create${colors.reset} makes an organization, with you as a member.
+${colors.bright}create${colors.reset} makes an organization, with you as a member. Give it a name in the Uniweb
+app, in its organization settings, before you pay for a site under it: an organization
+is billed under its name.
 
 You don't need one to register a foundation: \`@<your handle>\` is your personal scope.
 An organization is for a scope, and sites, that you share.

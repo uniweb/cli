@@ -80,6 +80,11 @@ export async function org(args = []) {
       console.log(
         `${colors.dim}Register under it: uniweb register --scope @${org.handle}${colors.reset}`
       )
+      // An organization is billed under its name, and this makes one with none: paying for a site
+      // under it is refused until it has one, which is given in the app.
+      console.log(
+        `${colors.dim}Give it a name in the Uniweb app, in its organization settings, before you pay for a site under it: an organization is billed under its name.${colors.reset}`
+      )
       return { exitCode: 0 }
     } catch (err) {
       error(err.message)
