@@ -118,6 +118,7 @@ store:                       # the types the solution sells, listed first where 
   one_of: ['@/membership']   # a buyer holds one of each at a time: buying another changes their plan
 publicQueries:               # what visitors who aren't signed in may read, drafts aside
   '@/vehicle': { whole: true, where: { status: { in: [available, pending] } } }   # whole is required; false = briefs
+  '@/listing': { whole: false, owners_in: paid-members }   # only the entries whose owner is in that team now
 integrations:                # by a mapping the foundation declares in src/mappings/<name>.yml
   meta-catalog: { mapping: '@/vehicle-to-meta', channel: feed, trigger: on_fetch, enabled: true }
 ```
