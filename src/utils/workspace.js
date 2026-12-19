@@ -8,7 +8,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
-import { workspacePackages } from './workspace-packages.js'
+import { isWorkspaceRoot as declaresWorkspace, workspacePackages } from './workspace-packages.js'
 
 // `classifyPackage` from @uniweb/build is loaded lazily — this module
 // is statically imported by index.js (for `findWorkspaceRoot`), and a
@@ -25,34 +25,15 @@ async function getClassifier() {
 }
 
 /**
- * Check if a directory is a workspace root.
- * Recognizes pnpm-workspace.yaml or package.json with workspaces field.
- * @param {string} dir - Directory to check
- * @returns {boolean}
- */
-function hasWorkspaceConfig(dir) {
-  if (existsSync(join(dir, 'pnpm-workspace.yaml'))) return true
-  const pkgPath = join(dir, 'package.json')
-  if (existsSync(pkgPath)) {
-    try {
-      const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8'))
-      if (Array.isArray(pkg.workspaces)) return true
-    } catch {
-      // ignore
-    }
-  }
-  return false
-}
-
-/**
- * Find workspace root by looking for pnpm-workspace.yaml or package.json workspaces
+ * Find the workspace a folder is in: the nearest folder at or above it that lists a workspace's
+ * packages (`isWorkspaceRoot`, ./workspace-patterns.js)
  * @param {string} startDir - Directory to start searching from
  * @returns {string|null} - Workspace root path or null
  */
 export function findWorkspaceRoot(startDir = process.cwd()) {
   let dir = startDir
   while (dir !== dirname(dir)) {
-    if (hasWorkspaceConfig(dir)) {
+    if (declaresWorkspace(dir)) {
       return dir
     }
     dir = dirname(dir)
@@ -151,7 +132,7 @@ export async function findSites(workspaceRoot) {
  * @returns {boolean}
  */
 export function isWorkspaceRoot(dir = process.cwd()) {
-  return hasWorkspaceConfig(dir)
+  return declaresWorkspace(dir)
 }
 
 /**

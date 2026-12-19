@@ -38,6 +38,7 @@ import { WORKSPACE_FILE, strings } from './workspace-patterns.js'
 
 export {
   WORKSPACE_FILE,
+  isWorkspaceRoot,
   readWorkspacePatterns,
   workspacePackages,
   resolveWorkspacePackages,

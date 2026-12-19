@@ -71,7 +71,7 @@ import {
   detectFoundationType
 } from '@uniweb/build'
 import { readSiteConfig } from '@uniweb/build/site'
-import { workspacePackages } from '../utils/workspace-packages.js'
+import { isWorkspaceRoot, workspacePackages } from '../utils/workspace-packages.js'
 import { newerInput } from '../utils/foundation-freshness.js'
 
 // Colors for terminal output
@@ -113,29 +113,14 @@ function warn(message) {
  * 2. site.yml → site
  * 3. src/components/ → foundation (fallback)
  * 4. pages/ → site (fallback)
- * 5. pnpm-workspace.yaml or package.json workspaces → workspace
+ * 5. a list of workspace packages (pnpm-workspace.yaml or package.json) → workspace
  */
 function detectProjectType(projectDir) {
   // Workspace check FIRST. A workspace root often co-exists with leaf-
   // package signals (the `src/` foundation lives inside it), so asking
   // the leaf classifier about a workspace root could yield 'foundation'
-  // by coincidence. Workspace markers (pnpm-workspace.yaml, or
-  // package.json::workspaces) are unambiguous.
-  if (existsSync(join(projectDir, 'pnpm-workspace.yaml'))) {
-    return 'workspace'
-  }
-
-  const packageJsonPath = join(projectDir, 'package.json')
-  if (existsSync(packageJsonPath)) {
-    try {
-      const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf-8'))
-      if (packageJson.workspaces) {
-        return 'workspace'
-      }
-    } catch {
-      // Ignore parse errors
-    }
-  }
+  // by coincidence. A list of workspace packages is unambiguous.
+  if (isWorkspaceRoot(projectDir)) return 'workspace'
 
   // Foundation vs site: delegate to the canonical classifier in @uniweb/build.
   const kind = classifyPackage(projectDir)

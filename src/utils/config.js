@@ -249,7 +249,9 @@ export async function readWorkspaceConfig(rootDir) {
  *   other key stay as they were. ⛔ Until 2026-10-13 the file was rewritten from
  *   its `packages` alone, deleting `onlyBuiltDependencies` and `allowBuilds` with
  *   the comments that explain them. A workspace without the file (a blank one, at
- *   its first `add`) gets it from the workspace template, as `create` writes it.
+ *   its first `add`) gets it from the workspace template, as `create` writes it. One
+ *   whose file holds only pnpm's settings gets the whole list in it, since pnpm reads
+ *   the list nowhere else.
  * - package.json's `workspaces`, which npm and yarn read.
  *
  * @param {string} rootDir - Workspace root directory
@@ -259,13 +261,13 @@ export async function readWorkspaceConfig(rootDir) {
 export async function registerWorkspacePackage(rootDir, relPath, { entry = relPath } = {}) {
   const { source, patterns } = readWorkspacePatterns(rootDir)
   const ymlPath = join(rootDir, WORKSPACE_FILE)
-  if (!patternsCover(patterns, relPath)) {
-    if (source === WORKSPACE_FILE) {
-      const text = await readFile(ymlPath, 'utf-8')
-      await writeFile(ymlPath, editedWorkspaceFile(text, (list) => [...list, entry], entry))
-    } else {
-      await writeFile(ymlPath, renderWorkspaceFile([...patterns, entry]))
-    }
+  const covered = patternsCover(patterns, relPath)
+  const list = covered ? patterns : [...patterns, entry]
+  if (!existsSync(ymlPath)) {
+    if (!covered) await writeFile(ymlPath, renderWorkspaceFile(list))
+  } else if (!covered || source !== WORKSPACE_FILE) {
+    const text = await readFile(ymlPath, 'utf-8')
+    await writeFile(ymlPath, editedWorkspaceFile(text, () => list, entry))
   }
 
   const pkg = await readRootPackageJson(rootDir)
