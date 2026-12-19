@@ -76,6 +76,7 @@ import { resolveTemplate } from '../templates/index.js'
 import { validateTemplate } from '../templates/validator.js'
 import {
   getVersionsForTemplates,
+  declaredPnpmVersion,
   resolveCiPnpmVersion,
   resolveCiNodeVersion
 } from '../versions.js'
@@ -1760,26 +1761,7 @@ async function addCi(rootDir, opts, pm = 'pnpm') {
   const rootPkg = JSON.parse(
     await readFile(join(rootDir, 'package.json'), 'utf-8').catch(() => '{}')
   )
-  // CI must run the project's own toolchain. The pnpm major comes from
-  // its `packageManager` field when declared; the node major is the
-  // project's floor, raised if that pnpm needs more.
-  const installedPnpm = detectInstalledPnpmVersion(rootDir)
-  const pnpmVersion = resolveCiPnpmVersion(rootPkg, installedPnpm)
-  const nodeVersion = resolveCiNodeVersion(
-    rootPkg.engines?.node,
-    pm,
-    pnpmVersion
-  )
-  reportCiToolchain({
-    pm,
-    pnpmVersion,
-    nodeVersion,
-    source: rootPkg?.packageManager
-      ? 'declared'
-      : installedPnpm
-        ? 'installed'
-        : 'fallback'
-  })
+  const { nodeVersion, pnpmVersion } = ciToolchain(rootDir, rootPkg, pm)
 
   const siteDir = join(rootDir, site.path)
   if (!resolvedDomain) {
@@ -1983,6 +1965,26 @@ function stripScope(name) {
 }
 
 /**
+ * The toolchain a generated workflow installs, which is the project's own: its
+ * Node floor, raised if its pnpm needs more, and the pnpm major that installed it.
+ * `pnpmVersion` is null when package.json names the pnpm: the workflow then says
+ * nothing about it, since the action reads it there (`declaredPnpmVersion`).
+ */
+function ciToolchain(rootDir, rootPkg, pm) {
+  const declared = declaredPnpmVersion(rootPkg)
+  const installed = detectInstalledPnpmVersion(rootDir)
+  const major = resolveCiPnpmVersion(rootPkg, installed)
+  const nodeVersion = resolveCiNodeVersion(rootPkg.engines?.node, pm, major)
+  reportCiToolchain({
+    pm,
+    pnpmVersion: declared ?? major,
+    nodeVersion,
+    source: declared ? 'declared' : installed ? 'installed' : 'fallback'
+  })
+  return { nodeVersion, pnpmVersion: declared ? null : major }
+}
+
+/**
  * Print the toolchain the generated workflow will install, and where each
  * part came from.
  *
@@ -1999,7 +2001,7 @@ function reportCiToolchain({ pm, pnpmVersion, nodeVersion, source }) {
   }
   const origin =
     {
-      declared: '',
+      declared: ' (package.json names it)',
       installed: ' (matching your install)',
       fallback: ' (no pnpm detected — using the default)'
     }[source] ?? ''
@@ -2068,26 +2070,7 @@ async function addFoundationCi(rootDir, opts, adapter, pm) {
   const rootPkg = JSON.parse(
     await readFile(join(rootDir, 'package.json'), 'utf-8').catch(() => '{}')
   )
-  // CI must run the project's own toolchain. The pnpm major comes from
-  // its `packageManager` field when declared; the node major is the
-  // project's floor, raised if that pnpm needs more.
-  const installedPnpm = detectInstalledPnpmVersion(rootDir)
-  const pnpmVersion = resolveCiPnpmVersion(rootPkg, installedPnpm)
-  const nodeVersion = resolveCiNodeVersion(
-    rootPkg.engines?.node,
-    pm,
-    pnpmVersion
-  )
-  reportCiToolchain({
-    pm,
-    pnpmVersion,
-    nodeVersion,
-    source: rootPkg?.packageManager
-      ? 'declared'
-      : installedPnpm
-        ? 'installed'
-        : 'fallback'
-  })
+  const { nodeVersion, pnpmVersion } = ciToolchain(rootDir, rootPkg, pm)
 
   let result
   try {

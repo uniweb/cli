@@ -12,7 +12,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmp } from './helpers/run-verb.js'
@@ -61,6 +61,19 @@ test('⭐ a project inside a larger repository gets no workflow, and is told whe
   assert.match(out, /GitHub runs workflows only from the top of a repository \(\.\.\/\.github\/workflows\/\)/)
   assert.equal(existsSync(join(project, '.github')), false, 'nothing written in the project')
   assert.equal(existsSync(join(top, '.github')), false, 'nor at the top')
+})
+
+test('⭐ a project whose package.json names its pnpm gets a workflow that leaves it to the action', { timeout: 90_000 }, () => {
+  const { project } = repoWithProject('')
+  writeFileSync(join(project, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'p', private: true, packageManager: 'pnpm@10.30.0' }))
+  const r = run(project)
+  const out = plain(r.stdout) + plain(r.stderr)
+  assert.match(out, /CI will use pnpm 10\.30\.0 \+ Node 22 \(package\.json names it\)/)
+  const yaml = readFileSync(join(project, '.github/workflows/deploy-github-pages.yml'), 'utf8')
+  assert.match(yaml, /pnpm\/action-setup/)
+  // With a `version:` as well, the action stops: "Multiple versions of pnpm specified".
+  assert.doesNotMatch(yaml, /^\s+version:/m)
 })
 
 test('control: a project at the top of its repository is not refused', { timeout: 90_000 }, () => {

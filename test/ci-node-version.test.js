@@ -19,6 +19,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  declaredPnpmVersion,
   resolveCiNodeVersion,
   resolveCiPnpmVersion,
   PNPM_VERSION,
@@ -35,6 +36,13 @@ test("the project's packageManager field decides the CI pnpm major", () => {
   )
 })
 
+test('the pnpm package.json names is read as written, its hash aside', () => {
+  assert.equal(declaredPnpmVersion({ packageManager: 'pnpm@10.30.0+sha512.abc' }), '10.30.0')
+  for (const rootPkg of [null, {}, { packageManager: 'yarn@4.0.0' }, { packageManager: 'pnpm@latest' }]) {
+    assert.equal(declaredPnpmVersion(rootPkg), null)
+  }
+})
+
 test('an undeclared or non-pnpm packageManager falls back to the default major', () => {
   assert.equal(resolveCiPnpmVersion({}), PNPM_VERSION)
   assert.equal(resolveCiPnpmVersion(null), PNPM_VERSION)
@@ -45,24 +53,24 @@ test('an undeclared or non-pnpm packageManager falls back to the default major',
 })
 
 test('the default pnpm major tracks the current stable release', () => {
-  // `pnpm@latest` is 11.x, so `npm i -g pnpm` gives a developer 11 and CI
-  // should run what they run. This was briefly 10 while pnpm 11 could not
-  // install a Uniweb project at all — the workspace template now emits
-  // `allowBuilds` alongside `onlyBuiltDependencies`, so both majors work.
+  // `pnpm@latest` is 12.x, so `npm i -g pnpm` gives a developer 12 and CI
+  // should run what they run.
   //
-  // Revisit when pnpm 12 goes stable: check its release notes for
+  // Revisit when pnpm 13 goes stable: check its release notes for
   // install-time policy changes (11 added build-approval renaming and a
-  // 24h minimum release age, both of which broke generated CI) and add its
-  // engines.node to PNPM_MIN_NODE in the same commit.
-  assert.equal(PNPM_VERSION, '11')
+  // 24h minimum release age, both of which broke generated CI), that the
+  // generated `pnpm/action-setup` supports it, and add its engines.node to
+  // PNPM_MIN_NODE in the same commit.
+  assert.equal(PNPM_VERSION, '12')
   assert.equal(PNPM_MIN_NODE['11'], 22, 'pnpm 11 declares engines.node >=22.13')
 })
 
 test('node floor follows the resolved pnpm major', () => {
   // pnpm 11 cannot start on Node 20 — the exact CI failure.
   assert.equal(resolveCiNodeVersion('>=20.19', 'pnpm', '11'), '22')
-  // pnpm 10 runs on Node 18+, so the project's own floor stands.
+  // pnpm 10 and 12 run on Node 18+, so the project's own floor stands.
   assert.equal(resolveCiNodeVersion('>=20.19', 'pnpm', '10'), '20')
+  assert.equal(resolveCiNodeVersion('>=20.19', 'pnpm', '12'), '20')
   // A project that declares no floor gets the framework's (>=22.12).
   assert.equal(resolveCiNodeVersion(null, 'pnpm', '10'), '22')
 })
