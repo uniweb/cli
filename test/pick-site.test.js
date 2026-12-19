@@ -11,11 +11,11 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pickSite, siteAround, siteNamed } from '../src/utils/pick-site.js'
-import { devCommand } from '../src/commands/dev.js'
+import { devCommand, devPackageManager } from '../src/commands/dev.js'
 import { resolveSiteDir } from '../src/commands/deploy.js'
 
 const ROOT = join('/work')
@@ -110,5 +110,24 @@ test('⭐ a push, a pull and a publish take the site from the folder you stand i
     }
   } finally {
     process.chdir(saved)
+  }
+})
+
+test('⛔ a workspace only pnpm describes is started with pnpm, whoever ran the command: npm finds no workspace in it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dev-pm-'))
+  const write = (name, text) => writeFileSync(join(root, name), text)
+  try {
+    write('package.json', '{ "name": "w" }')
+    write('pnpm-workspace.yaml', 'packages:\n  - sites/*\n')
+    assert.equal(devPackageManager(root, 'npm'), 'pnpm')
+    // CONTROL — as `uniweb create` writes one, both list the packages: whatever ran the command runs the site.
+    write('package.json', '{ "name": "w", "workspaces": ["sites/*"] }')
+    assert.equal(devPackageManager(root, 'npm'), 'npm')
+    assert.equal(devPackageManager(root, 'pnpm'), 'pnpm')
+    // CONTROL — pnpm's settings alone describe no workspace.
+    write('pnpm-workspace.yaml', 'strictDepBuilds: false\n')
+    assert.equal(devPackageManager(root, 'npm'), 'npm')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

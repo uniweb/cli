@@ -62,8 +62,9 @@
  * ordinary answer — `dev` says so and starts nothing (`backend/site-preview.js`).
  *
  * Implementation: shells out to the package manager that invoked the CLI
- * (detected via npm_config_user_agent), running the workspace-filtered
- * dev command (`pnpm --filter <name> dev` or `npm -w <folder> run dev`).
+ * (detected via npm_config_user_agent; `devPackageManager` has the one
+ * exception), running the workspace-filtered dev command
+ * (`pnpm --filter <name> dev` or `npm -w <folder> run dev`).
  *
  * ⛔ UNDER NPM, BY THE SITE'S FOLDER. npm reads `-w <x>` as a package's name and also as a parent
  * folder, every package in it selected. A site named for the folder around it (`marketing`, in
@@ -75,9 +76,11 @@
  */
 
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { detectPackageManager, filterArgs } from '../utils/pm.js'
+import { WORKSPACE_FILE, readWorkspacePatterns } from '../utils/workspace-patterns.js'
 import { pickSite } from '../utils/pick-site.js'
 import { readWorkspaceConfig } from '../utils/config.js'
 import { discoverSites } from '../utils/discover.js'
@@ -136,6 +139,25 @@ export function readDevArgs(args) {
     return { ...wanted, error: '`--hidden` starts a dev server, and `--status` and `--stop` ask about the running one; pass one.' }
   }
   return wanted
+}
+
+/**
+ * The package manager to start a site with: the one that ran this command, unless it can't. npm reads
+ * a workspace's packages from package.json alone, so one that only pnpm-workspace.yaml describes is
+ * pnpm's to run. ⛔ Until 2026-12-19 a `uniweb` run by itself, with no package manager around it, took
+ * npm there too, which stopped: "No workspaces found".
+ *
+ * @param {string} rootDir - the workspace's root
+ * @param {'pnpm'|'npm'} [invoker]
+ * @returns {'pnpm'|'npm'}
+ */
+export function devPackageManager(rootDir, invoker = detectPackageManager()) {
+  if (invoker !== 'npm' || readWorkspacePatterns(rootDir).source !== WORKSPACE_FILE) return invoker
+  try {
+    return JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf-8')).workspaces ? 'npm' : 'pnpm'
+  } catch {
+    return 'pnpm'
+  }
 }
 
 /**
@@ -257,7 +279,7 @@ export async function dev(args = []) {
     process.exit(1)
   }
 
-  const pm = detectPackageManager()
+  const pm = devPackageManager(rootDir)
   const [bin, ...rest] = devCommand(pm, site)
   const command = [bin, ...rest].join(' ')
 
