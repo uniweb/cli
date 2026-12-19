@@ -91,16 +91,23 @@ function readPackages(path, pm, keep) {
   if (!existsSync(path)) return null
   try {
     const text = readFileSync(path, 'utf8')
-    return pm === 'pnpm' ? fromPnpmLock(yaml.load(text), keep) : fromNpmLock(JSON.parse(text), keep)
+    return pm === 'pnpm' ? fromPnpmLock(yaml.loadAll(text), keep) : fromNpmLock(JSON.parse(text), keep)
   } catch {
     return null
   }
 }
 
-/** `packages:` keys: `'@uniweb/core@1.6.12'` (v9), `/@uniweb/core@1.6.12(react@19.0.0)` (v6). */
-function fromPnpmLock(lock, keep) {
+/**
+ * `packages:` keys: `'@uniweb/core@1.6.12'` (v9), `/@uniweb/core@1.6.12(react@19.0.0)` (v6).
+ *
+ * ⛔ A lockfile can be two YAML documents. Where package.json pins the pnpm to use, as pnpm 12's own
+ * `pnpm init` does, pnpm 12 writes that pnpm's packages in a document of their own, before the
+ * project's. Read as one document the file doesn't parse, so `update` took it for a lockfile it
+ * can't read, and said nothing about the packages it holds back.
+ */
+function fromPnpmLock(documents, keep) {
   const found = new Map()
-  for (const key of Object.keys(lock?.packages || {})) {
+  for (const key of documents.flatMap((lock) => Object.keys(lock?.packages || {}))) {
     const id = key.replace(/^\//, '').replace(/\(.*$/, '')
     const at = id.lastIndexOf('@')
     if (at <= 0) continue

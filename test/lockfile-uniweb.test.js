@@ -63,6 +63,38 @@ test('an older pnpm lockfile, with a slash and a peer suffix on its keys, reads 
   assert.deepEqual([...lockedUniwebPackages(dir, 'pnpm').entries()], [['@uniweb/kit', ['1.7.18']]])
 })
 
+// ⛔ The shape pnpm 12 writes where package.json names the pnpm to use, which its `pnpm init` does:
+// that pnpm's own packages first, in a document of their own (measured 2026-12-19, pnpm 12.30.1).
+// Until then the whole file read as "can't be read", so `update` never said what it holds back.
+test('a lockfile pnpm 12 wrote in two documents reads the project as one does', () => {
+  const dir = workspace({
+    'pnpm-lock.yaml': [
+      '---',
+      "lockfileVersion: '9.0'",
+      'importers:',
+      '  .:',
+      '    configDependencies: {}',
+      '    packageManagerDependencies:',
+      '      pnpm:',
+      '        specifier: 12.30.1',
+      '        version: 12.30.1',
+      'packages:',
+      '  pnpm@12.30.1:',
+      '    resolution: {integrity: sha512-a}',
+      '',
+      '---',
+      "lockfileVersion: '9.0'",
+      'packages:',
+      "  '@uniweb/core@1.6.12':",
+      '    resolution: {integrity: sha512-b}',
+      '  react@19.3.0:',
+      '    resolution: {integrity: sha512-c}',
+      '',
+    ].join('\n'),
+  })
+  assert.deepEqual([...lockedUniwebPackages(dir, 'pnpm').entries()], [['@uniweb/core', ['1.6.12']]])
+})
+
 test('an npm lockfile gives nested copies too, and never a workspace link', () => {
   const dir = workspace({
     'package-lock.json': JSON.stringify({
