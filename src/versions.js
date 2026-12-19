@@ -60,28 +60,51 @@ let resolvedVersions = null
 export const REACT_VERSION = '^19.0.0'
 
 /**
+ * The tools a project builds with: Vite, and the plugins `@uniweb/build` loads into it.
+ *
+ * ⭐ A PROJECT LISTS THEM, AND THE BUILD SAYS WHICH VERSIONS. They are the project's own
+ * dependencies because its `vite.config.js`, and any plugin it adds there, must meet the one Vite
+ * the build meets. So they are the build's peers, and these are its peer ranges, with `tailwindcss`
+ * beside its plugin, which is released with it. (`framework/_contracts/tool-versions.test.js` holds
+ * this table and the build's ranges together.)
+ *
+ * A scaffold writes them, through the `{{version}}` helper, and `uniweb update` moves a project to
+ * them: a build that asks for a newer Vite would otherwise reach the project without it.
+ *
+ * ⛔ The React plugin is the build's own, and a scaffold doesn't list it: nothing but the build
+ * loads it. Until 2026-12-19 it was a peer like the rest. Its own optional peers lead to a second
+ * major of Babel, which npm 10 (Node 22's) counted as a conflict, so it refused to move any existing
+ * project to the release that brought Vite 8. It stays in this table for the projects that list it,
+ * which hold one copy of it that way.
+ */
+export const TOOL_VERSIONS = Object.freeze({
+  vite: '^8.4.0',
+  '@vitejs/plugin-react': '^6.0.0',
+  'vite-plugin-svgr': '^5.0.0',
+  '@tailwindcss/vite': '^4.2.2',
+  tailwindcss: '^4.2.2'
+})
+
+/**
  * Default pnpm major for generated CI, used only when the project does not
  * say which pnpm it uses (see `resolveCiPnpmVersion`).
  *
- * **Meant to track the stable major, and one behind it since pnpm 12**
- * (`npm view pnpm dist-tags`, 2026-10-31: latest is 12.16.1). A project installed
- * with 12 gets 12 by step 2 below, so this applies only with no install to read.
- * A scaffold installs and builds on 12 (same day); a generated workflow on it has
- * not been run, which is what moving this waits on. pnpm 11's two install-time
- * policies are handled:
+ * **Tracks the stable major** (`npm view pnpm dist-tags`; 12 here since 2026-12-19). A project
+ * installed with another gets its own by step 2 below, so this applies only with no install
+ * to read. pnpm has two policies a new project meets at its first install, both since 11:
  *
  *   - Build-script approval. pnpm 11 renamed `onlyBuiltDependencies` (list)
  *     to `allowBuilds` (map) and ignores the old name, so an unprepared
  *     project fails with `ERR_PNPM_IGNORED_BUILDS`. The workspace template
- *     emits both spellings, so scaffolds install on either major.
- *   - Minimum release age. pnpm 11 refuses dependencies published in the
+ *     emits both spellings, so scaffolds install on 10 and later.
+ *   - Minimum release age. It refuses dependencies published in the
  *     last 24 hours. The workspace template exempts the framework's own
- *     packages. For anything else, installing locally with pnpm 11 auto-collects
+ *     packages. For anything else, installing locally with pnpm 11 or 12 auto-collects
  *     the needed `minimumReleaseAgeExclude` entries into `pnpm-workspace.yaml`,
  *     and CI then honours them — verified end to end.
  *
  * **The one combination that breaks is installing locally with pnpm 10 while
- * CI runs 11**: pnpm 10 never writes those exclude entries, so CI rejects a
+ * CI runs a later one**: pnpm 10 never writes those exclude entries, so CI rejects a
  * dependency outside the framework in the lockfile published within the last
  * day, including a transitive one. A project still on pnpm 10 should say so with
  * `"packageManager": "pnpm@10.x.y"`, which `resolveCiPnpmVersion` honours and
@@ -90,9 +113,10 @@ export const REACT_VERSION = '^19.0.0'
  *
  * A bare major installs the latest patch of that major at CI run time. Before
  * bumping this, check the new major's release notes for install-time policy
- * changes, and update `PNPM_MIN_NODE` in the same commit.
+ * changes, that the generated `pnpm/action-setup` supports it
+ * (`build/src/hosts/ci-workflow.js`), and update `PNPM_MIN_NODE` in the same commit.
  */
-export const PNPM_VERSION = '11'
+export const PNPM_VERSION = '12'
 
 /**
  * Minimum Node major each supported pnpm major will run on, from that
@@ -104,9 +128,11 @@ export const PNPM_VERSION = '11'
  * default until 2026-07-21, because the CI node major came from the
  * project's `engines.node` and the workspace template declared `>=20.19`.
  *
+ * pnpm 12 is a native program, so it runs on any Node a project here can use.
+ *
  * Verify with `npm view pnpm@<major> engines` when adding an entry.
  */
-export const PNPM_MIN_NODE = { 10: 18, 11: 22 }
+export const PNPM_MIN_NODE = { 10: 18, 11: 22, 12: 18 }
 
 /**
  * Resolve the pnpm major a generated CI workflow should install.
@@ -129,20 +155,34 @@ export const PNPM_MIN_NODE = { 10: 18, 11: 22 }
  * rejected for the same reason — it would guess intent and, being enforced
  * by corepack, would be a hard pin rather than a hint.
  *
- * `pnpm-lock.yaml`'s `lockfileVersion` is NOT usable here: pnpm 10 and 11
- * both write `9.0`, so it cannot distinguish them. Checked, not assumed.
+ * `pnpm-lock.yaml`'s `lockfileVersion` is NOT usable here: pnpm 10, 11 and 12
+ * all write `9.0`, so it cannot distinguish them. Checked, not assumed.
  *
  * @param {object|null} rootPkg — the workspace root's parsed package.json.
  * @param {string|null} [installedMajor] — from `detectInstalledPnpmVersion`.
  * @returns {string} pnpm major, as a string for YAML interpolation.
  */
 export function resolveCiPnpmVersion(rootPkg, installedMajor = null) {
-  const declared = rootPkg?.packageManager
-  const match =
-    typeof declared === 'string' ? declared.match(/^pnpm@(\d+)/) : null
-  if (match) return match[1]
+  const declared = declaredPnpmVersion(rootPkg)
+  if (declared) return declared.split('.')[0]
   if (installedMajor) return String(installedMajor)
   return PNPM_VERSION
+}
+
+/**
+ * The pnpm a project names in its root package.json, `"packageManager": "pnpm@10.30.0"`:
+ * `'10.30.0'`, or null. ⚠️ A generated workflow leaves such a project's pnpm to the action, which
+ * reads the field: given a `version:` as well, `pnpm/action-setup` stops ("Multiple versions of
+ * pnpm specified").
+ *
+ * @param {object|null} rootPkg — the workspace root's parsed package.json.
+ * @returns {string|null}
+ */
+export function declaredPnpmVersion(rootPkg) {
+  const declared = rootPkg?.packageManager
+  return typeof declared === 'string'
+    ? (declared.match(/^pnpm@(\d[^+]*)/)?.[1] ?? null)
+    : null
 }
 
 /**
@@ -432,6 +472,9 @@ export function getVersionsForTemplates() {
     react: REACT_VERSION,
     'react-dom': REACT_VERSION,
 
+    // Vite and the plugins the build loads (single source: TOOL_VERSIONS above).
+    ...TOOL_VERSIONS,
+
     // Simplified names for templates (e.g., {{versions.build}})
     build: versions['@uniweb/build'],
     runtime: versions['@uniweb/runtime'],
@@ -439,35 +482,5 @@ export function getVersionsForTemplates() {
     kit: versions['@uniweb/kit'],
     templates: versions['@uniweb/templates'],
     cli: versions['uniweb']
-  }
-}
-
-/**
- * Update @uniweb/* versions in a package.json object
- *
- * @param {Object} pkg - Package.json object
- * @returns {Object} Updated package.json object
- */
-export function updatePackageVersions(pkg) {
-  const versions = getResolvedVersions()
-
-  const updateDeps = (deps) => {
-    if (!deps) return deps
-    const updated = { ...deps }
-    for (const [name, version] of Object.entries(updated)) {
-      if (name.startsWith('@uniweb/') || name === 'uniweb') {
-        if (versions[name]) {
-          updated[name] = versions[name]
-        }
-      }
-    }
-    return updated
-  }
-
-  return {
-    ...pkg,
-    dependencies: updateDeps(pkg.dependencies),
-    devDependencies: updateDeps(pkg.devDependencies),
-    peerDependencies: updateDeps(pkg.peerDependencies)
   }
 }

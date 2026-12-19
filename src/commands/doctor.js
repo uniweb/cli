@@ -2952,7 +2952,7 @@ async function runDoctor(args = []) {
 
   const cliVersion = getCliVersion()
 
-  // Check @uniweb/* dep alignment with the running CLI
+  // Check that the @uniweb/* deps, and the tools the build runs on, are aligned with the running CLI
   log('')
   const depSurvey = await surveyWorkspaceDeps(workspaceDir)
   const behindDeps = depSurvey.rows.filter((r) => r.status === 'behind')
@@ -2965,12 +2965,12 @@ async function runDoctor(args = []) {
     issues.push({
       id: 'deps-behind-cli',
       type: 'warn',
-      message: `${behindDeps.length} @uniweb/* dep declaration(s) behind CLI v${cliVersion}`
+      message: `${behindDeps.length} dep declaration(s) behind CLI v${cliVersion}: ${names.join(', ')}`
     })
   } else if (depSurvey.anyAhead) {
-    success(`@uniweb/* deps are aligned or ahead of the CLI (v${cliVersion})`)
+    success(`@uniweb/* deps and build tools are aligned or ahead of the CLI (v${cliVersion})`)
   } else {
-    success(`@uniweb/* deps are aligned with the CLI (v${cliVersion})`)
+    success(`@uniweb/* deps and build tools are aligned with the CLI (v${cliVersion})`)
   }
 
   // Check AGENTS.md freshness

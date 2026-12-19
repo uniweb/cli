@@ -1,11 +1,16 @@
 /**
- * Workspace `@uniweb/*` dependency survey.
+ * Workspace dependency survey: `@uniweb/*`, `uniweb`, and the tools the build runs on.
  *
- * Compares the `@uniweb/*` + `uniweb` versions *declared* in every
- * package.json across a workspace against the running CLI's bundled
- * version matrix (`getResolvedVersions`). Shared by `uniweb update`
- * (which fixes the drift) and `uniweb doctor` (which only reports it) so
- * the two never disagree about what "out of date" means.
+ * Compares the versions *declared* in every package.json across a
+ * workspace against the running CLI's bundled version matrix
+ * (`getResolvedVersions`, and `TOOL_VERSIONS` for Vite and its plugins).
+ * Shared by `uniweb update` (which fixes the drift) and `uniweb doctor`
+ * (which only reports it) so the two never disagree about what "out of
+ * date" means.
+ *
+ * ⭐ The tools are surveyed where they are the build's: in a package that
+ * lists `@uniweb/build`. A package of the workspace that only uses Vite for
+ * itself has chosen its own, and neither command touches it.
  *
  * Comparison is on declared specs, not installed (node_modules) versions
  * — that's what's committed and what `git diff` will show after a fix.
@@ -13,7 +18,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { getResolvedVersions } from '../versions.js'
+import { getResolvedVersions, TOOL_VERSIONS } from '../versions.js'
 import { getWorkspacePackages } from './workspace.js'
 
 /**
@@ -70,13 +75,16 @@ export function bumpClass(from, to) {
  * `^0.14.1` refuses 0.15.0. ⛔ Until then a minor counted only below 1.0, where a caret
  * refuses it — so this would have stopped warning at the first 1.x minor.
  *
+ * ⭐ A tool is not ours, and means a minor as semver does: Vite 8.4 to 8.5 adds, 7 to 8 breaks.
+ *
  * @param {string} from
  * @param {string} to
+ * @param {string} [name] - the package, to tell a tool from one of ours
  * @returns {boolean}
  */
-export function isBreakingBump(from, to) {
+export function isBreakingBump(from, to, name = '') {
   const cls = bumpClass(from, to)
-  return cls === 'major' || cls === 'minor'
+  return cls === 'major' || (cls === 'minor' && !(name in TOOL_VERSIONS))
 }
 
 /**
@@ -99,15 +107,15 @@ export function compareSemver(a, b) {
  * @typedef {object} DepRow
  * @property {string} relDir   Workspace-relative dir, or '(root)'.
  * @property {string} section  'dependencies' | 'devDependencies' | 'peerDependencies'
- * @property {string} name     Package name (e.g. '@uniweb/core' or 'uniweb').
+ * @property {string} name     Package name (e.g. '@uniweb/core', 'uniweb' or 'vite').
  * @property {string} current  The spec declared in package.json.
  * @property {string} target   The spec the running CLI's matrix wants.
  * @property {'aligned'|'behind'|'ahead'} status  current vs target.
  */
 
 /**
- * Survey a workspace's declared `@uniweb/*` + `uniweb` deps against the
- * running CLI's bundled matrix.
+ * Survey a workspace's declared `@uniweb/*` + `uniweb` deps, and the tools
+ * beside `@uniweb/build`, against the running CLI's bundled matrix.
  *
  * @param {string} workspaceDir Absolute path to the workspace root.
  * @returns {Promise<{ targets: Record<string,string>, rows: DepRow[], anyDrift: boolean, anyAhead: boolean }>}
@@ -133,16 +141,14 @@ export async function surveyWorkspaceDeps(workspaceDir) {
       continue
     }
 
-    for (const sectionName of [
-      'dependencies',
-      'devDependencies',
-      'peerDependencies'
-    ]) {
+    const sections = ['dependencies', 'devDependencies', 'peerDependencies']
+    const builds = sections.some((section) => pkg[section]?.['@uniweb/build'])
+    for (const sectionName of sections) {
       const section = pkg[sectionName]
       if (!section) continue
       for (const [name, current] of Object.entries(section)) {
-        if (!(name.startsWith('@uniweb/') || name === 'uniweb')) continue
-        const target = targets[name]
+        const ours = name.startsWith('@uniweb/') || name === 'uniweb'
+        const target = ours ? targets[name] : builds ? TOOL_VERSIONS[name] : null
         if (!target) continue
         const cmp = compareSemver(target, current)
         let status
@@ -166,7 +172,7 @@ export async function surveyWorkspaceDeps(workspaceDir) {
           // survey row gets the same answer — the report, the summary, and any
           // gate a caller applies.
           bump: status === 'behind' ? bumpClass(current, target) : 'none',
-          breaking: status === 'behind' && isBreakingBump(current, target)
+          breaking: status === 'behind' && isBreakingBump(current, target, name)
         })
       }
     }

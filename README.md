@@ -409,7 +409,7 @@ Uniweb projects pin to specific `@uniweb/*` versions in their `package.json` fil
 Two paired verbs cover the drift:
 
 - **`uniweb doctor`** — diagnoses only. Flags `@uniweb/*` / `uniweb` declarations that lag the running CLI, plus `AGENTS.md` staleness, plus a small set of safely auto-fixable structural issues.
-- **`uniweb update`** — the mutator. Rewrites `@uniweb/*` + `uniweb` version keys in every workspace `package.json` to the CLI's bundled matrix (deps that are *ahead* are left alone — never downgraded), runs your workspace's package manager, and refreshes `AGENTS.md`. Each file's existing indentation is preserved.
+- **`uniweb update`** — the mutator. Rewrites `@uniweb/*` + `uniweb` version keys in every workspace `package.json` to the CLI's bundled matrix, with Vite, its plugins and Tailwind CSS where a package builds with `@uniweb/build` (deps that are *ahead* are left alone — never downgraded), runs your workspace's package manager, and refreshes `AGENTS.md`. Each file's existing indentation is preserved.
 
 ```bash
 npx uniweb@latest update          # canonical: pin to the latest release (no install)
@@ -471,7 +471,7 @@ export default defineSiteConfig({
   // All options are optional
   tailwind: true, // Enable Tailwind CSS v4 (default: true)
   plugins: [], // Additional Vite plugins
-  // ...any other Vite config options
+  // ...any other Vite config options, merged into the framework's as Vite merges configs
 })
 ```
 

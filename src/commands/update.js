@@ -2,9 +2,10 @@
  * uniweb update — Reconcile a Uniweb workspace's state with the CLI that's
  * running this command. One job, two convergence steps:
  *
- *   1. Align workspace `@uniweb/*` + `uniweb` deps to this CLI's bundled
- *      version matrix (`getResolvedVersions`) — only deps that *lag* the
- *      matrix are touched; deps that are *ahead* are left alone (no
+ *   1. Align workspace `@uniweb/*` + `uniweb` deps, and beside `@uniweb/build`
+ *      the tools it runs on (Vite, its plugins, Tailwind), to this CLI's
+ *      bundled version matrix (`utils/dep-survey.js`) — only deps that *lag*
+ *      the matrix are touched; deps that are *ahead* are left alone (no
  *      downgrades) — then run `<pm> install`, and move every `@uniweb/*`
  *      package the lockfile holds to the newest version its range allows,
  *      the ones the project reaches only through another included
@@ -62,7 +63,7 @@ import {
   PROJECT_NOTES_START,
   PROJECT_NOTES_END
 } from '../utils/agents-stamp.js'
-import { getCliVersion } from '../versions.js'
+import { getCliVersion, TOOL_VERSIONS } from '../versions.js'
 import { isNonInteractive } from '../utils/interactive.js'
 import {
   detectWorkspacePm,
@@ -492,12 +493,22 @@ export function printSurvey(
     }
     // ⛔ The second line said "Read their changelogs before shipping" until 2026-10-13,
     // when most packages kept none.
-    log(
-      `   ${colors.dim}A minor version is where Uniweb's breaking changes go (a major is rarer still),${colors.reset}`
-    )
-    log(
-      `   ${colors.dim}so these are releases you may need to act on: build and check before shipping.${colors.reset}`
-    )
+    if (names.some((name) => !(name in TOOL_VERSIONS))) {
+      log(
+        `   ${colors.dim}A minor version is where Uniweb's breaking changes go (a major is rarer still),${colors.reset}`
+      )
+      log(
+        `   ${colors.dim}so these are releases you may need to act on: build and check before shipping.${colors.reset}`
+      )
+    }
+    if (names.includes('vite')) {
+      log(
+        `   ${colors.dim}Vite and its plugins move with @uniweb/build, which needs them. If a vite.config.js here adds${colors.reset}`
+      )
+      log(
+        `   ${colors.dim}plugins or build options of your own, check them against${colors.reset} ${colors.cyan}https://vite.dev/guide/migration${colors.reset}`
+      )
+    }
   }
   log('')
 }
@@ -700,9 +711,8 @@ export async function update(args = []) {
           `${colors.dim}Non-interactive — printing the alignment plan; not editing files.${colors.reset}`
         )
         log(
-          `${colors.dim}To apply, re-run with${colors.reset} ${colors.cyan}--yes${colors.reset}${colors.dim}, or align manually:${colors.reset}`
+          `${colors.dim}To apply, re-run with${colors.reset} ${colors.cyan}--yes${colors.reset}${colors.dim}.${colors.reset}`
         )
-        log(`  ${colors.cyan}pnpm update "@uniweb/*" uniweb -r${colors.reset}`)
         log('')
       } else {
         const { go } = await prompts({
@@ -931,12 +941,14 @@ async function refreshAgents(ctx) {
 
   // Re-survey: deps may have just been edited+installed, which clears the
   // declared-deps gate.
+  // Only ours: AGENTS.md describes the framework, and a project may hold a tool back.
   const finalSurvey = await surveyWorkspaceDeps(workspaceDir)
+  const lagging = finalSurvey.rows.some((r) => r.status === 'behind' && !(r.name in TOOL_VERSIONS))
   // ⭐ A dry run moves no deps, so they still lag here whenever the deps step has
   // something to align — while the run it previews aligns and installs them before
   // this step. Say what that run would do, rather than that this step would skip.
-  const onceInstalled = finalSurvey.anyDrift && dryRun && !depsSkippedBy
-  if (finalSurvey.anyDrift && !allowMismatch && !onceInstalled) {
+  const onceInstalled = lagging && dryRun && !depsSkippedBy
+  if (lagging && !allowMismatch && !onceInstalled) {
     warn('AGENTS.md refresh skipped: workspace deps still lag the CLI.')
     log(
       `${colors.dim}AGENTS.md from v${cliVersion} would document features not in your installed packages.${colors.reset}`

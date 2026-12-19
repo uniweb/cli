@@ -54,7 +54,7 @@ export function detectWorkspacePm(workspaceRoot) {
  * `pnpm install`; the invoking package manager therefore says nothing
  * about the one the project uses. The lockfile says WHICH manager
  * (`detectWorkspacePm`); this says which pnpm MAJOR, which the lockfile
- * cannot — pnpm 10 and 11 both write `lockfileVersion: 9.0`.
+ * cannot — pnpm 10, 11 and 12 all write `lockfileVersion: 9.0`.
  *
  * Despite the extension the file is JSON in current pnpm; `js-yaml`
  * parses both, since YAML is a superset. Older pnpm wrote real YAML.

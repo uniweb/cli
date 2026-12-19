@@ -22,7 +22,7 @@ uniweb forget --all | --server <url>
 uniweb content export [dir]       # package a site (or a built foundation's schema) as .uwx
 uniweb snapshot [--compare | --share]   # public/preview.webp (--share: public/share-card.png); needs @uniweb/snapshot + Chrome/Edge
 uniweb -v                         # CLI version (a global install also says whether newer exists)
-npx uniweb@latest update --yes    # align @uniweb/* deps + AGENTS.md; --yes answers the prompt (no tty), --dry-run previews
+npx uniweb@latest update --yes    # align @uniweb/* deps, Vite + AGENTS.md; --yes answers the prompt (no tty), --dry-run previews
 ```
 
 ## Where a site can live
@@ -96,10 +96,10 @@ Foundations on Cloud live in the catalog as `@org/name@version` (`name` from `ma
 uniweb status                         # names a newer Uniweb release than this project runs
 uniweb doctor                         # report drift, change nothing
 npx uniweb@latest update --dry-run    # preview
-npx uniweb@latest update --yes        # align @uniweb/* deps AND refresh AGENTS.md together; --yes because no tty answers the prompt
+npx uniweb@latest update --yes        # align @uniweb/* deps and Vite AND refresh AGENTS.md together; --yes because no tty answers the prompt
 ```
 
-When `status` names a newer release, take it: update, restart any running dev server, build, look at the pages, commit what changed. A foundation is a federated ES module that links to the runtime at load time, like a shared library: the contract between them is stable across releases, and the runtime version a foundation was built against is a floor, not a pin. A hosted site moves forward when it is republished, to a runtime at or above its foundation's floor. The docs describe the latest release; a project that is behind should move, not be documented as it is. A **patch** brings fixes and features; a **minor** is where breaking changes go (`update` lists each package crossing one — build and check before shipping); a **major** is for something big. Dependencies are tilde ranges (`~1.0.1`), so `pnpm install` never crosses a minor on its own.
+When `status` names a newer release, take it: update, restart any running dev server, build, look at the pages, commit what changed. A foundation is a federated ES module that links to the runtime at load time, like a shared library: the contract between them is stable across releases, and the runtime version a foundation was built against is a floor, not a pin. A hosted site moves forward when it is republished, to a runtime at or above its foundation's floor. The docs describe the latest release; a project that is behind should move, not be documented as it is. A **patch** brings fixes and features; a **minor** is where breaking changes go (`update` lists each package crossing one — build and check before shipping); a **major** is for something big. Dependencies are tilde ranges (`~1.0.1`), so `pnpm install` never crosses a minor on its own. `update` also moves Vite, its plugins and Tailwind, which the project lists and `@uniweb/build` runs on. When Vite crosses a major, a `vite.config.js` the CLI wrote needs nothing; one with plugins of its own needs versions of them that support the new Vite.
 
 **Write `@latest`.** In a project, `uniweb` resolves to the copy in your own `node_modules`, pinned by your own `package.json`; it reconciles against the matrix it already has and correctly reports nothing to do. `pnpm uniweb update` and a stale global install are the same. `@latest` makes it a question about the newest release and bumps the pin. Don't `npm update` / `pnpm update` the `@uniweb/*` packages — a matched set, and it won't refresh AGENTS.md, so the guide silently drifts from the code. `update` won't refresh AGENTS.md while declared deps lag the CLI or edited deps aren't installed. After a `git pull` that brings a teammate's update, run it too: the files name the new versions while `node_modules` still holds the old ones, and `update` installs what the lockfile holds. Updating the CLI itself is your package manager's job (`npm i -g uniweb@latest`).
 

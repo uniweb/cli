@@ -63,6 +63,12 @@ test('⛔ a patch is never breaking, and neither is standing still', () => {
   assert.equal(isBreakingBump('^0.32.0', '0.32.0'), false)
 })
 
+test('a minor of a tool is not breaking: its own versions say so with a major', () => {
+  assert.equal(isBreakingBump('^8.4.0', '^8.5.0', 'vite'), false)
+  assert.equal(isBreakingBump('^7.0.0', '^8.4.0', 'vite'), true)
+  assert.equal(isBreakingBump('^8.4.0', '^8.5.0', '@uniweb/kit'), true, 'CONTROL: one of ours')
+})
+
 test('an AHEAD dep is not classified as a crossing', () => {
   // `bump`/`breaking` are set only for status 'behind' (see surveyWorkspaceDeps).
   // A project pinning something newer than the CLI's matrix is a real state —

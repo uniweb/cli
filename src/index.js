@@ -2608,7 +2608,7 @@ ${colors.cyan}${colors.bright}uniweb update${colors.reset} ${colors.dim}— Alig
 
 ${colors.bright}Usage:${colors.reset}
   uniweb update                     Align deps + refresh AGENTS.md
-  uniweb update --deps-only         Only align workspace @uniweb/* deps
+  uniweb update --deps-only         Only align the workspace's deps
   uniweb update --agents-only       Only refresh AGENTS.md
   uniweb update --no-deps           Skip the deps-alignment step
   uniweb update --no-agents         Skip the AGENTS.md step
@@ -2619,12 +2619,13 @@ ${colors.bright}Usage:${colors.reset}
 ${colors.bright}What it does:${colors.reset}
   Prints a version survey first (CLI version, AGENTS.md stamp, every
   @uniweb/* + uniweb dep declared in workspace package.json files,
-  marked aligned / behind / ahead). Then two steps:
+  marked aligned / behind / ahead, with Vite and the plugins the build
+  uses where a package lists @uniweb/build). Then two steps:
 
   1. ${colors.bright}Align workspace deps${colors.reset} to this CLI's bundled version matrix —
-     rewrites the @uniweb/* + uniweb keys in each package.json that lags
-     (deps ahead of the matrix are left alone — never downgraded;
-     existing indentation is preserved), then offers to run the
+     rewrites each version that lags in each package.json (deps ahead
+     of the matrix are left alone — never downgraded; existing
+     indentation is preserved), then offers to run the
      workspace's package manager (lockfile-detected: pnpm-lock.yaml →
      pnpm, yarn.lock → yarn, package-lock.json → npm). If the install
      fails, the package.json edits are kept and a revert command printed.
