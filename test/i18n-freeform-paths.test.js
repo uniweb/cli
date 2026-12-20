@@ -68,8 +68,6 @@ function site({ storyHash = computeSourceHash(STORY), draft = false, dist = null
     writeFileSync(join(root, rel), typeof body === 'string' ? body : JSON.stringify(body, null, 2))
   }
   w('site.yml', 'name: t\nlanguages: [en, es]\nindex: home\n')
-  // `status` asks for the page manifest before it reads any mode
-  w('locales/manifest.json', { version: '1.0', units: {} })
   w('pages/home/page.yml', 'title: Home\n')
   // An icon, so the collector reports on stdout — which `--json` must keep off its output.
   w('pages/home/hero.md', '# Hello\n\n![](lu-house)\n')
@@ -109,7 +107,9 @@ function withSite(options, fn) {
   }
 }
 
-test('status --freeform: the route-addressed translation is up to date, the record’s is not checked — no build needed', () =>
+// ⛔ It stopped at "No manifest found" until `extract` had run (2026-12-20), though it reads no strings: no site
+// in this file has `locales/manifest.json` but where a test writes it.
+test('⭐ status --freeform: the route-addressed translation is up to date, the record’s is not checked — no build and no extract needed', () =>
   withSite({}, (root) => {
     const { code, out, err } = run(['i18n', 'status', 'es', '--freeform', '--json', '--target', root])
     assert.equal(code, 0, err)
@@ -319,10 +319,14 @@ test('⭐ a record’s translation is judged by its record’s body, and update-
     assert.deepEqual(freeform(), { upToDate: 2, stale: [], notChecked: [] })
   }))
 
+// What `uniweb i18n extract` writes, the strings translated one by one. Only plain `status` counts them.
+const extracted = (root) => write(root, 'locales/manifest.json', JSON.stringify({ version: '1.0', units: {} }))
+
 // ⛔ PLAIN `status` COUNTED ONLY THE STRINGS. It said 100% over a free-form translation gone
 // stale, and the hint that sends people to it says it lists what is left (2026-10-27).
 test('⭐ status sums up the free-form translations: what is stale, what is orphaned', () =>
   withSite({ storyHash: 'deadbeef' }, (root) => {
+    extracted(root)
     const { code, out, err } = run(['i18n', 'status', '--target', root])
     assert.equal(code, 0, err)
     assert.match(
@@ -334,6 +338,7 @@ test('⭐ status sums up the free-form translations: what is stale, what is orph
 
 test('status --json carries them as `freeform`', () =>
   withSite({ storyHash: 'deadbeef' }, (root) => {
+    extracted(root)
     const { code, out, err } = run(['i18n', 'status', '--json', '--target', root])
     assert.equal(code, 0, err)
     const { freeform } = JSON.parse(out)
@@ -368,6 +373,7 @@ test('⭐ status and --missing leave out the strings of a section translated who
 test('control: a site with no free-form translations says nothing of them', () =>
   withSite({}, (root) => {
     rmSync(join(root, 'locales/freeform'), { recursive: true, force: true })
+    extracted(root)
     const { code, out, err } = run(['i18n', 'status', '--target', root])
     assert.equal(code, 0, err)
     assert.doesNotMatch(plain(out), /Free-form/)

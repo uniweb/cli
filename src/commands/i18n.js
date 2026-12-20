@@ -584,6 +584,13 @@ async function runStatus(siteRoot, config, args) {
   const byPage = args.includes('--by-page')
   const scope = translationScope(config, args)
 
+  // The free-form translations are read beside the source they translate, so this asks for no
+  // manifest: that file lists the strings translated one by one.
+  if (showFreeform && !showMissing) {
+    await runStatusFreeform(siteRoot, config, locale, { outputJson })
+    return
+  }
+
   // Check if manifest exists
   const localesPath = join(siteRoot, scope.dir)
   const manifestPath = join(localesPath, 'manifest.json')
@@ -595,12 +602,6 @@ async function runStatus(siteRoot, config, args) {
   // For --missing mode, use auditLocale which returns detailed missing info
   if (showMissing) {
     await runStatusMissing(siteRoot, config, locale, { outputJson, byPage, scope })
-    return
-  }
-
-  // For --freeform mode, show free-form translation status
-  if (showFreeform) {
-    await runStatusFreeform(siteRoot, config, locale, { outputJson })
     return
   }
 
