@@ -934,6 +934,13 @@ export async function build(args = []) {
     process.exit(1)
   }
 
+  // ⛔ Until 2026-12-20 the help and the docs offered `--platform <name>`, which nothing read: a
+  // build asked for one host was made for the default one, and said nothing.
+  if (args.some((arg) => arg === '--platform' || arg.startsWith('--platform='))) {
+    error('`uniweb build` has no `--platform`: name the host with `--host <name>`, such as `--host vercel`.')
+    process.exit(1)
+  }
+
   // Check for --foundation-dir flag (for prerendering)
   let foundationDir = null
   const foundationDirIndex = args.indexOf('--foundation-dir')

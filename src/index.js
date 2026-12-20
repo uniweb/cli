@@ -1869,7 +1869,6 @@ ${colors.bright}Options:${colors.reset}
   --no-prerender     Skip pre-rendering (overrides site.yml)
   --foundation-dir   Path to foundation directory (for prerendering)
   --host <name>      Apply host-specific postBuild (e.g., cloudflare-pages emits _redirects)
-  --platform <name>  (Deprecated alias for --host)
 `,
     add: `
 ${colors.cyan}${colors.bright}Uniweb Add${colors.reset}
@@ -2800,7 +2799,6 @@ ${colors.bright}Build Options:${colors.reset}
   --no-prerender     Skip pre-rendering (overrides site.yml)
   --foundation-dir   Path to foundation directory (for prerendering)
   --host <name>      Apply host-specific postBuild (cloudflare-pages, s3-cloudfront, …)
-  --platform <name>  (Deprecated alias for --host)
 
   At workspace root, builds all foundations first, then all sites.
   Pre-rendering is enabled by default when build.prerender: true in site.yml.
