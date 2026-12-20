@@ -710,7 +710,7 @@ async function replacedPlaces(siteRoot, config, locales, sourceContent = null) {
  * --freeform` lists, and plain `status` sums up. Null when the site has none.
  *
  * @returns {Promise<Object<string, { total: number, upToDate: number, stale: Array,
- *   orphaned: Array, notChecked: Array }>|null>}
+ *   orphaned: Array, notRead: Array, notChecked: Array }>|null>}
  */
 async function freeformStatus(siteRoot, config, locale, sourceContent = null) {
   const localesPath = join(siteRoot, config.localesDir)
@@ -731,7 +731,7 @@ async function freeformStatus(siteRoot, config, locale, sourceContent = null) {
   // renderer reads one from, with its source's hash. The build's own check uses this
   // index too, and confirms an orphan against the source as this does, so the translation
   // of a `hidden:` page or section is an orphan to neither.
-  const { validPaths, sourceHashes: sectionHashes, canJudge } = freeformSourceIndex(siteContent)
+  const { validPaths, sourceHashes: sectionHashes, canJudge, readAt } = freeformSourceIndex(siteContent)
 
   // Find all locales
   const entries = await readdir(freeformPath, { withFileTypes: true })
@@ -764,8 +764,15 @@ async function freeformStatus(siteRoot, config, locale, sourceContent = null) {
     // ⛔ Until 2026-10-17 it was counted up to date, like every page translation of a
     // prerendered site while this read the build's split content.
     const judged = (p) => stale.some((s) => s.path === p) || orphaned.some((o) => o.path === p)
-    const upToDate = allPaths.filter((p) => !judged(p) && sourceHashes[p])
-    const notChecked = allPaths.filter((p) => !judged(p) && !sourceHashes[p])
+    // ⭐ A page's translation at a path no page reads it from, with where it goes when that can be
+    // told (`readAt`). ⛔ Until 2026-12-20 one the manifest did not list was "not checked (no source
+    // to compare with)", as a homepage section's kept under the homepage's directory was.
+    const notRead = allPaths
+      .filter((p) => !judged(p) && !validPaths.has(p) && (readAt(p) || canJudge(p)))
+      .map((p) => ({ path: p, readAt: readAt(p) }))
+    const unread = new Set(notRead.map((n) => n.path))
+    const upToDate = allPaths.filter((p) => !judged(p) && !unread.has(p) && sourceHashes[p])
+    const notChecked = allPaths.filter((p) => !judged(p) && !unread.has(p) && !sourceHashes[p])
 
     results[loc] = {
       total: allPaths.length,
@@ -778,12 +785,16 @@ async function freeformStatus(siteRoot, config, locale, sourceContent = null) {
         path: o.path,
         recordedDate: o.recordedDate
       })),
+      notRead,
       notChecked: notChecked.map((path) => ({ path }))
     }
   }
 
   return results
 }
+
+/** A translation no page reads, and where it goes when that can be told. */
+const notReadLine = (item) => (item.readAt ? `${item.path} → move it to ${item.readAt}` : item.path)
 
 /** Plain `status`'s lines for the free-form translations: each language's count, and what is left. */
 function freeformSummary(results) {
@@ -793,7 +804,8 @@ function freeformSummary(results) {
   for (const [loc, info] of Object.entries(results)) {
     const said = [
       info.stale.length > 0 && `${info.stale.length} stale: ${list(info.stale)}`,
-      info.orphaned.length > 0 && `${info.orphaned.length} orphaned: ${list(info.orphaned)}`
+      info.orphaned.length > 0 && `${info.orphaned.length} orphaned: ${list(info.orphaned)}`,
+      info.notRead.length > 0 && `${info.notRead.length} read by no page: ${info.notRead.map(notReadLine).join(', ')}`
     ].filter(Boolean)
     if (said.length) left = true
     if (info.notChecked.length > 0) said.push(`${info.notChecked.length} not checked`)
@@ -864,6 +876,13 @@ async function runStatusFreeform(siteRoot, config, locale, options = {}) {
         }
       }
 
+      if (info.notRead.length > 0) {
+        log(`  ${colors.yellow}Read by no page (a translation sits at its page's route):${colors.reset}`)
+        for (const item of info.notRead) {
+          log(`    ${colors.yellow}⚠${colors.reset} ${notReadLine(item)}`)
+        }
+      }
+
       if (info.notChecked.length > 0) {
         log(`  ${colors.dim}Not checked (no source to compare with):${colors.reset}`)
         for (const item of info.notChecked) {
@@ -872,7 +891,7 @@ async function runStatusFreeform(siteRoot, config, locale, options = {}) {
       }
 
       log(
-        `  ${colors.dim}Summary: ${info.upToDate} up to date, ${info.stale.length} stale, ${info.orphaned.length} orphaned${info.notChecked.length > 0 ? `, ${info.notChecked.length} not checked` : ''}${colors.reset}`
+        `  ${colors.dim}Summary: ${info.upToDate} up to date, ${info.stale.length} stale, ${info.orphaned.length} orphaned${info.notRead.length > 0 ? `, ${info.notRead.length} read by no page` : ''}${info.notChecked.length > 0 ? `, ${info.notChecked.length} not checked` : ''}${colors.reset}`
       )
       log('')
     }
@@ -1188,6 +1207,7 @@ async function runInitFreeform(siteRoot, config, args) {
     error('Usage: uniweb i18n init-freeform <locale> <path> <section-id>')
     log(`${colors.dim}Examples:`)
     log('  uniweb i18n init-freeform es pages/about hero')
+    log('  uniweb i18n init-freeform es pages hero            (a section of the homepage)')
     log('  uniweb i18n init-freeform es page-ids/installation intro')
     log(
       `  uniweb i18n init-freeform es records/article getting-started${colors.reset}`
@@ -1197,10 +1217,14 @@ async function runInitFreeform(siteRoot, config, args) {
 
   // A path names a page by route, a page by id, or a record by its schema folder —
   // and nothing else. Said up front: past this point an unknown kind would only
-  // surface as "source content not found", which names the wrong cause.
-  if (!/^(pages|page-ids|records)\//.test(pathType)) {
+  // surface as "source content not found", which names the wrong cause. `pages` alone is
+  // the homepage, whose route is `/`. ⛔ Until 2026-12-20 it was refused, so a homepage
+  // section's translation could be started only as `pages/`, which no example showed.
+  if (!/^(pages(\/|$)|page-ids\/|records\/)/.test(pathType)) {
     error(`Unknown kind of path: ${pathType}`)
-    log(`${colors.dim}A path starts with pages/, page-ids/ or records/ (a record's schema folder).${colors.reset}`)
+    log(
+      `${colors.dim}A path is pages (the homepage), or starts with pages/, page-ids/ or records/ (a record's schema folder).${colors.reset}`
+    )
     process.exit(1)
   }
 
@@ -1221,8 +1245,9 @@ async function runInitFreeform(siteRoot, config, args) {
   }
 
   try {
-    const { freeformPathsFor, recordBody, computeSourceHash, recordHash } = await import('@uniweb/build/i18n')
+    const { freeformPathsFor, freeformSourceIndex, recordBody, computeSourceHash, recordHash } = await import('@uniweb/build/i18n')
     let source = null // { content, markdown } — what the translation replaces, as a document and as markdown
+    let siteContent = null
 
     if (pathType.startsWith('records/')) {
       const recordDir = pathType.slice('records/'.length)
@@ -1240,7 +1265,7 @@ async function runInitFreeform(siteRoot, config, args) {
       // (`freeformPathsFor`): by its id, or by its route with each parameter written as its
       // directory names it (`pages/blog/[slug]`). ⛔ Until 2026-12-09 this compared the route as
       // written, so a parametric page was found only as `pages/blog/:slug`.
-      const siteContent = await collectSourceContent(siteRoot)
+      siteContent = await collectSourceContent(siteRoot)
 
       for (const page of siteContent.pages || []) {
         if (!freeformPathsFor({ stableId: sectionId }, page).includes(relativePath)) continue
@@ -1265,6 +1290,16 @@ async function runInitFreeform(siteRoot, config, args) {
     }
 
     if (!source) {
+      // A page named by its directory rather than its route: the homepage's, or with the number that orders it.
+      const at = siteContent ? freeformSourceIndex(siteContent).readAt(relativePath) : null
+      if (at) {
+        error(`No page reads a translation at ${relativePath}: its page reads it at ${at}.`)
+        log(
+          `${colors.dim}A translation sits at its page's route, the homepage's directly under pages/: ` +
+            `uniweb i18n init-freeform ${locale} ${posix.dirname(at)} ${posix.basename(at, '.md')}${colors.reset}`
+        )
+        process.exit(1)
+      }
       error(`Source content not found for: ${pathType}/${sectionId}`)
       process.exit(1)
     }

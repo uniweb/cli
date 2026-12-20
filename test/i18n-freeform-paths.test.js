@@ -141,6 +141,46 @@ test('status --freeform says what it did not check, in its summary', () =>
     assert.match(out, /1 up to date, 0 stale, 1 orphaned, 1 not checked/)
   }))
 
+// ⛔ A homepage section's translation kept under the homepage's directory was read by no page, and
+// `status` listed it as having no source to compare with (2026-12-20). Its page reads it at its route,
+// `/`, directly under `pages/`.
+test('⭐ status --freeform names a translation no page reads, with where its page reads it', () =>
+  withSite({}, (root) => {
+    mkdirSync(join(root, 'locales/freeform/es/pages/home'), { recursive: true })
+    writeFileSync(join(root, 'locales/freeform/es/pages/home/hero.md'), 'Hola\n')
+    writeFileSync(join(root, 'locales/freeform/es/pages/about/nowhere.md'), 'Nada\n')
+    const json = run(['i18n', 'status', 'es', '--freeform', '--json', '--target', root])
+    assert.equal(json.code, 0, json.err)
+    const { es } = JSON.parse(json.out).locales
+    assert.deepEqual(es.notRead, [
+      { path: 'pages/about/nowhere.md', readAt: null },
+      { path: 'pages/home/hero.md', readAt: 'pages/hero.md' },
+    ])
+    assert.deepEqual(es.notChecked, [{ path: 'records/article/hello.md' }])
+    assert.equal(es.upToDate, 1)
+    const text = run(['i18n', 'status', 'es', '--freeform', '--target', root])
+    assert.equal(text.code, 0, text.err)
+    assert.match(text.out, /pages\/home\/hero\.md → move it to pages\/hero\.md/)
+    assert.match(text.out, /1 up to date, 0 stale, 1 orphaned, 2 read by no page, 1 not checked/)
+    // …and `prune --freeform` leaves both: neither is a translation whose section went away.
+    const prune = run(['i18n', 'prune', '--freeform', '--target', root])
+    assert.equal(prune.code, 0, prune.err)
+    assert.ok(existsSync(join(root, 'locales/freeform/es/pages/home/hero.md')))
+    assert.ok(existsSync(join(root, 'locales/freeform/es/pages/about/nowhere.md')))
+  }))
+
+test('⭐ init-freeform starts a homepage section’s translation as `pages`, and names it for a path under its directory', () =>
+  withSite({}, (root) => {
+    const home = run(['i18n', 'init-freeform', 'es', 'pages', 'hero', '--target', root])
+    assert.equal(home.code, 0, `${home.out}${home.err}`)
+    assert.match(readFileSync(join(root, 'locales/freeform/es/pages/hero.md'), 'utf8'), /# Hello/)
+    const byDirectory = run(['i18n', 'init-freeform', 'es', 'pages/home', 'hero', '--target', root])
+    assert.equal(byDirectory.code, 1)
+    assert.match(`${byDirectory.out}${byDirectory.err}`, /its page reads it at pages\/hero\.md/)
+    assert.match(`${byDirectory.out}${byDirectory.err}`, /uniweb i18n init-freeform es pages hero/)
+    assert.ok(!existsSync(join(root, 'locales/freeform/es/pages/home/hero.md')))
+  }))
+
 test('prune --freeform --dry-run lists only the true orphan, and deletes nothing', () =>
   withSite({}, (root) => {
     const { code, out, err } = run(['i18n', 'prune', '--freeform', '--dry-run', '--target', root])
