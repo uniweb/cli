@@ -216,12 +216,17 @@ const realDoc = ({ welcome = 'Welcome to the site.', about = 'About us.' } = {})
   collections: []
 })
 
-/** A backend whose site the test moves: the content lane a `.uwx` with its version, no records lane. */
+/**
+ * A backend whose site the test moves: the content lane a `.uwx` with its version, no records lane.
+ * `state.source`, when set, is the commit the backend says its content last came from.
+ */
 function movingBackend() {
-  const state = { doc: realDoc(), version: 'v1' }
+  const state = { doc: realDoc(), version: 'v1', source: null }
   const respond = async (url) => {
     if (url.includes(`/dev/site/status/${SITE}`)) return json(LIVE)
-    if (url.includes(`/dev/site/content/pull/${SITE}`)) return new Response(uwx([{ doc: state.doc, version: state.version }]), { status: 200 })
+    if (url.includes(`/dev/site/content/pull/${SITE}`)) {
+      return new Response(uwx([{ doc: state.doc, version: state.version }]), { status: 200, headers: state.source ? { 'x-uniweb-source': state.source } : {} })
+    }
     if (url.includes(`/dev/site/folder/pull/${SITE}`)) return json(null, 404)
     return undefined
   }
@@ -311,6 +316,52 @@ test('…and with the change only on the backend, its file is named and nothing 
   assert.equal(changes.files.length, 1)
   assert.match(changes.files[0], /about\.md$/)
   assert.deepEqual(changes.detail.files, [{ path: changes.files[0], change: 'changed' }])
+})
+
+/**
+ * A copy that last synced before another copy — a teammate's, another computer — pushed: git brought
+ * that copy's edit and its push's record here, and the backend names the commit its content came from.
+ * Returns the site, with the welcome section's file.
+ */
+async function pushedFromAnotherCopy() {
+  const backend = movingBackend()
+  const dir = await syncedRepo(backend)
+  const top = join(dir, '..')
+  const welcome = git(dir, ['ls-files', 'pages']).split('\n').find((p) => p.endsWith('welcome.md'))
+  const file = join(dir, welcome)
+  writeFileSync(file, readFileSync(file, 'utf8').replace('Welcome to the site.', 'Welcome, from another computer.'))
+  git(top, ['commit', '-qam', 'an edit on another computer'])
+  backend.state.source = git(top, ['rev-parse', 'HEAD']).trim()
+  git(top, ['commit', '-q', '--allow-empty', '-m', `Record what ${ORIGIN} gave the site\n\nUniweb-Recorded: ${ORIGIN} ${SITE}`])
+  backend.state.doc = realDoc({ welcome: 'Welcome, from another computer.' })
+  backend.state.version = 'v2'
+  return { backend, dir, top, welcome }
+}
+
+// ⛔ Until 2026-12-20 what waits to be pushed was counted from this copy's own sync point alone, older
+// than the other copy's push: every file that push carried read as "changes the backend does not have
+// yet", and a push was proposed for a site nobody here had changed.
+test('⭐ another copy pushed since this one synced: nothing it pushed is called unpushed, and no push is proposed', { timeout: 60_000 }, async () => {
+  const { backend, dir, welcome } = await pushedFromAnotherCopy()
+  const doc = docOf(await status(dir, ['--personal', '--json'], { session: loggedIn, respond: backend.respond }))
+  const unpushed = checkOf(doc, 'app.unpushed')
+  assert.equal(unpushed.state, 'ok', JSON.stringify(unpushed))
+  assert.equal(unpushed.summary, 'Nothing waiting to be pushed.')
+  assert.equal(checkOf(doc, 'app.changes').state, 'ok', JSON.stringify(checkOf(doc, 'app.changes')))
+  assert.ok(!doc.next.some((s) => /uniweb push/.test(s.command || '')), JSON.stringify(doc.next))
+  // Control: offline, with no backend to name the commit, this copy can only count from its own.
+  const offline = checkOf(docOf(await status(dir, ['--offline', '--json'], { session: loggedIn, respond: backend.respond })), 'app.unpushed')
+  assert.deepEqual(offline.files, [welcome])
+})
+
+test('…and a change made here since that push is named, alone', { timeout: 60_000 }, async () => {
+  const { backend, dir, top } = await pushedFromAnotherCopy()
+  const about = git(dir, ['ls-files', 'pages']).split('\n').find((p) => p.endsWith('about.md'))
+  writeFileSync(join(dir, about), readFileSync(join(dir, about), 'utf8').replace('About us.', 'About us, edited here.'))
+  git(top, ['commit', '-qam', 'an edit here'])
+  const doc = docOf(await status(dir, ['--personal', '--json'], { session: loggedIn, respond: backend.respond }))
+  assert.deepEqual(checkOf(doc, 'app.unpushed').files, [about])
+  assert.ok(doc.next.some((s) => s.command === 'npx uniweb push'), JSON.stringify(doc.next))
 })
 
 test('control: in git with nothing changed, nothing waits to be pushed', { timeout: 60_000 }, async () => {

@@ -412,9 +412,7 @@ async function gitChecks(siteDir, { offline, origin, mounts = [] }) {
   let localFiles = null
   const point = readSyncPoint(siteDir, origin)
   if (repo.head && point && isAncestor(repo, point) && siteTreeIn(repo, point)) {
-    // ⛔ Not the files a push never sends, which no backend can lack: a refreshed translation list was
-    // counted among "changes the backend does not have yet" until 2026-11-13.
-    localFiles = filesDifferFrom(repo, point, [...sentRoots(siteDir), ...submoduleMountRoots(siteDir)], unsentPaths(siteDir))
+    localFiles = filesSince(siteDir, repo, point)
   }
 
   const upstream = upstreamOf(siteDir)
@@ -645,16 +643,7 @@ async function appChecks(siteDir, siteYml, { offline, args, git }) {
   } else if (git.localFiles) {
     unpushedFiles = git.localFiles
     unpushed = unpushedFiles.length > 0
-    checks.push(
-      unpushed
-        ? {
-            id: 'app.unpushed',
-            state: 'attention',
-            summary: `${count(unpushedFiles.length, 'file')} here ${unpushedFiles.length === 1 ? 'holds' : 'hold'} changes the backend does not have yet.`,
-            files: unpushedFiles
-          }
-        : { id: 'app.unpushed', state: 'ok', summary: 'Nothing waiting to be pushed.' }
-    )
+    checks.push(unpushedCheck(unpushedFiles))
   } else if (base?.never && git.repo) {
     // ⛔ A copy that took nothing here has no record of what it last sent, so every entity would
     // count as unsent — "holds changes" is a guess, and a push step before the pull it needs.
@@ -677,13 +666,7 @@ async function appChecks(siteDir, siteYml, { offline, args, git }) {
       checks.push({ id: 'app.unpushed', state: 'unknown', summary: `Could not tell what is not pushed: ${err.message}` })
     }
   }
-  if (uuid && (unpushed || git.uncommitted)) {
-    proposals.push({
-      step: 'push',
-      command: git.uncommitted ? 'npx uniweb push --commit -m "<what you changed>"' : 'npx uniweb push',
-      why: git.uncommitted ? 'commit your changes and send them to the app' : 'send your changes to the app'
-    })
-  }
+  if (uuid && (unpushed || git.uncommitted)) proposals.push(pushProposal(git))
 
   if (offline) {
     checks.push({ id: 'app.session', state: 'skipped', summary: 'The backend was not asked (--offline).' })
@@ -790,6 +773,27 @@ async function appChecks(siteDir, siteYml, { offline, args, git }) {
       checks.push({ id: 'app.site', state: 'ok', summary: `The site is in the app on ${origin}.`, quiet: true, detail })
     } else {
       checks.push({ id: 'app.site', state: 'unknown', summary: `Could not tell whether ${origin} holds this site${state.detail ? ` (${state.detail})` : ''}.`, detail })
+    }
+  }
+
+  // ⭐ WHAT WAITS TO BE PUSHED, FROM WHERE THE PULL WOULD MERGE. This copy's own sync point is
+  // the last time THIS copy took or sent the site. When another copy has pushed since, the
+  // backend holds what that push sent, and the pull's base — the commit the backend names, read
+  // through the push's record of it (`baseFor`) — is where the files and the backend last held
+  // the same. ⛔ Until 2026-12-20 this counted from this copy's own sync point alone, so a copy
+  // that had last synced before a teammate's pushes read "129 files here hold changes the
+  // backend does not have yet" for a site nobody here had changed, and proposed a push.
+  const pullBase = changes?.probe?.base
+  if (pullBase && git.localFiles && pullBase !== readSyncPoint(siteDir, origin)) {
+    const repo = repoOf(siteDir)
+    if (repo?.head && isAncestor(repo, pullBase) && siteTreeIn(repo, pullBase)) {
+      unpushedFiles = filesSince(siteDir, repo, pullBase)
+      unpushed = unpushedFiles.length > 0
+      const was = checks.findIndex((c) => c.id === 'app.unpushed')
+      if (was >= 0) checks[was] = unpushedCheck(unpushedFiles)
+      const at = proposals.findIndex((p) => p.step === 'push')
+      if (at >= 0 && !unpushed && !git.uncommitted) proposals.splice(at, 1)
+      if (at < 0 && unpushed) proposals.push(pushProposal(git))
     }
   }
 
@@ -1011,6 +1015,36 @@ function spendWords(rows) {
 
 /** The name a backend's hosting goes by: Uniweb Cloud on the default backend, its origin elsewhere. */
 const cloudName = (origin) => (origin === DEFAULT_BACKEND_ORIGIN ? 'Uniweb Cloud' : origin)
+
+/**
+ * The files a push sends that differ from `rev`, a commit that held what the backend held.
+ * ⛔ Not the files a push never sends, which no backend can lack: a refreshed translation list was
+ * counted among "changes the backend does not have yet" until 2026-11-13.
+ */
+function filesSince(siteDir, repo, rev) {
+  return filesDifferFrom(repo, rev, [...sentRoots(siteDir), ...submoduleMountRoots(siteDir)], unsentPaths(siteDir))
+}
+
+/** `app.unpushed`, by file. */
+function unpushedCheck(files) {
+  return files.length
+    ? {
+        id: 'app.unpushed',
+        state: 'attention',
+        summary: `${count(files.length, 'file')} here ${files.length === 1 ? 'holds' : 'hold'} changes the backend does not have yet.`,
+        files
+      }
+    : { id: 'app.unpushed', state: 'ok', summary: 'Nothing waiting to be pushed.' }
+}
+
+/** The push step, committing first what is not committed. */
+function pushProposal(git) {
+  return {
+    step: 'push',
+    command: git.uncommitted ? 'npx uniweb push --commit -m "<what you changed>"' : 'npx uniweb push',
+    why: git.uncommitted ? 'commit your changes and send them to the app' : 'send your changes to the app'
+  }
+}
 
 const CHANGE = { A: 'added', M: 'changed', D: 'removed' }
 

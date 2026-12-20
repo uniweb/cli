@@ -771,8 +771,9 @@ const takenFrom = (origin) => `Take the site's content from ${origin}`
  *
  * @param {string[]} [args] - the workspace flags only (`--org`, `--personal`)
  * @param {object} [deps] - as for `pull`; `getToken` keeps it from ever asking for a login
- * @returns {Promise<{ files: Array<[string, string]>, recordsNotPlaced: boolean } | null>}
- *   `files` — `[status, path]`, status `A`, `M` or `D`, the path relative to the site
+ * @returns {Promise<{ files: Array<[string, string]>, recordsNotPlaced: boolean, base?: string } | null>}
+ *   `files` — `[status, path]`, status `A`, `M` or `D`, the path relative to the site;
+ *   `base` — the commit the pull merges from, absent with `noBase`
  */
 export async function probePull(args = [], deps = {}) {
   return (await probeWithReason(args, deps)).probe
@@ -1618,7 +1619,9 @@ export async function pull(args = [], deps = {}) {
           mountedMoved,
           held: heldPages.map(({ route, what }) => ({ route, what })),
           recordsNotPlaced: Boolean(recordsNotPlaced),
-          ...(base ? {} : { noBase: true, movedFrom: siteMovedFrom })
+          // The commit the pull merges from: where the files and the backend last held the same, which
+          // status counts what waits to be pushed from when another copy has pushed since this one synced.
+          ...(base ? { base } : { noBase: true, movedFrom: siteMovedFrom })
         }
       }
     }
