@@ -21,14 +21,13 @@
  *     (`@org/name@version`) is refused (`detectFoundationType`).
  *
  *   --link (internal; called by `uniweb publish`)
- *     Data-only pipeline. No vite, and no media processing. Emits
- *     `dist/site-content.json` (with full sections),
- *     `dist/<lang>/site-content.json` per non-default locale and
- *     `dist/data/*.json` (queries). `publish` reads two things back — the
- *     files of the queries that have no data schema, and the languages to
- *     make live — sends the content over the sync wire, from source, and
- *     uploads media from the site's own files. What it sends carries no JS,
- *     so a bundle would be dead weight.
+ *     Data-only pipeline. No vite, no media processing, no compiled query
+ *     files. Emits `dist/site-content.json` (with full sections) and
+ *     `dist/<lang>/site-content.json` per non-default locale. `publish` reads
+ *     one thing back, the languages to make live: it sends the content and the
+ *     records over the sync wire, from source, and uploads media from the
+ *     site's own files. What it sends carries no JS, so a bundle would be dead
+ *     weight.
  *
  *     ⛔ *Until 2026-10-19 this said a registry ref was loaded by URL, that
  *     --link emitted "ONLY what Uniweb hosting needs", and that "the backend
@@ -107,14 +106,9 @@ function warn(message) {
 }
 
 /**
- * Detect project type based on directory contents
- *
- * Detection priority:
- * 1. foundation.js → foundation
- * 2. site.yml → site
- * 3. src/components/ → foundation (fallback)
- * 4. pages/ → site (fallback)
- * 5. a list of workspace packages (pnpm-workspace.yaml or package.json) → workspace
+ * Detect project type based on directory contents: a list of workspace packages
+ * (pnpm-workspace.yaml or package.json) makes a workspace; else `classifyPackage`,
+ * in `@uniweb/build`, says whether it is a foundation or a site.
  */
 function detectProjectType(projectDir) {
   // Workspace check FIRST. A workspace root often co-exists with leaf-
@@ -527,12 +521,10 @@ function resolveFoundationDir(projectDir, siteConfig) {
  * Emits:
  *   dist/site-content.json (full sections inlined)
  *   dist/<lang>/site-content.json per non-default locale
- *   dist/data/<query>.json (+ a file per record, dist/data/<query>/<name>.json)
  *
- * `publish` reads two things back: the files of the queries that have no data
- * schema, which it uploads, and the languages to make live. The content goes
- * over the sync wire, read from source, and the site's media is uploaded from
- * the site's own files.
+ * `publish` reads one thing back: the languages to make live. The content and
+ * the records go over the sync wire, read from source, and the site's media is
+ * uploaded from the site's own files.
  *
  * Does NOT emit HTML, JS, CSS, source maps, _importmap chunks, processed media
  * (dist/assets/), or static-host extras (sitemap, robots, search-index,
