@@ -11,7 +11,6 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve, extname, basename, dirname, join } from 'node:path'
-import yaml from 'js-yaml'
 import { isSectionKey, isSectionParam } from '@uniweb/schemas/section'
 
 // Colors for terminal output
@@ -51,14 +50,16 @@ function parseArgs(args) {
  */
 async function loadDependencies() {
   try {
-    const [contentReader, semanticParser] = await Promise.all([
+    const [contentReader, semanticParser, { parseFrontmatter }] = await Promise.all([
       import('@uniweb/content-reader'),
-      import('@uniweb/semantic-parser')
+      import('@uniweb/semantic-parser'),
+      import('@uniweb/build/uwx')
     ])
     // Optional: the inset lift a Block runs (`@uniweb/core/insets`). An older
     // install without it shows the insets unlifted, as `inset_ref` nodes.
     const coreInsets = await import('@uniweb/core/insets').catch(() => null)
     return {
+      parseFrontmatter,
       markdownToProseMirror: contentReader.markdownToProseMirror,
       parseContent: semanticParser.parseContent,
       liftInsets: coreInsets?.liftInsets,
@@ -78,31 +79,19 @@ async function loadDependencies() {
 }
 
 /**
- * Extract frontmatter and markdown body from a section file.
- * Exact match of content-collector lines 634-639.
+ * A section file's settings and its markdown body, split as the build splits them. Frontmatter that
+ * does not parse stops a build; here it is said, and the body is shown.
  */
-function extractFrontmatter(raw) {
-  // A file saved on Windows: as the build reads it (`parseFrontmatter`, @uniweb/build).
-  const content = raw.replace(/\r\n/g, '\n')
-  let frontMatter = {}
-  let markdown = content
-
-  if (content.trim().startsWith('---')) {
-    const parts = content.split('---\n')
-    if (parts.length >= 3) {
-      try {
-        frontMatter = yaml.load(parts[1]) || {}
-      } catch (err) {
-        console.warn(
-          `${colors.yellow}Warning: YAML parse error: ${err.message}${colors.reset}`
-        )
-        frontMatter = {}
-      }
-      markdown = parts.slice(2).join('---\n')
-    }
+function splitSection(raw, parseFrontmatter) {
+  try {
+    const { frontmatter, body } = parseFrontmatter(raw)
+    return { frontMatter: frontmatter, markdown: body }
+  } catch (err) {
+    console.warn(
+      `${colors.yellow}Warning: YAML parse error: ${(err.cause || err).message}${colors.reset}`
+    )
+    return { frontMatter: {}, markdown: raw.replace(/\r\n/g, '\n').split('---\n').slice(2).join('---\n') }
   }
-
-  return { frontMatter, markdown }
 }
 
 /**
@@ -235,7 +224,7 @@ function processFile(fileContent, fileName, deps, options) {
   const { raw, full, sequence } = options
   const { markdownToProseMirror, parseContent } = deps
 
-  const { frontMatter, markdown } = extractFrontmatter(fileContent)
+  const { frontMatter, markdown } = splitSection(fileContent, deps.parseFrontmatter)
   const { type, preset, reserved, params } = splitParams(frontMatter)
 
   // Parse markdown to ProseMirror — the document as stored, insets as written.

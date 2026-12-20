@@ -721,6 +721,7 @@ async function freeformStatus(siteRoot, config, locale, sourceContent = null) {
   const {
     discoverFreeformTranslations,
     freeformSourceIndex,
+    recordSourceHashes,
     getStaleTranslations,
     getOrphanedTranslations
   } = await import('@uniweb/build/i18n')
@@ -729,7 +730,7 @@ async function freeformStatus(siteRoot, config, locale, sourceContent = null) {
   // renderer reads one from, with its source's hash. The build's own check uses this
   // index too, and confirms an orphan against the source as this does, so the translation
   // of a `hidden:` page or section is an orphan to neither.
-  const { validPaths, sourceHashes, canJudge } = freeformSourceIndex(siteContent)
+  const { validPaths, sourceHashes: sectionHashes, canJudge } = freeformSourceIndex(siteContent)
 
   // Find all locales
   const entries = await readdir(freeformPath, { withFileTypes: true })
@@ -750,14 +751,16 @@ async function freeformStatus(siteRoot, config, locale, sourceContent = null) {
       ...discovered.records
     ]
 
+    const sourceHashes = { ...sectionHashes, ...(await recordSourceHashes(siteRoot, discovered.records)) }
+
     // Check staleness. Orphaned only when the content can judge it — never a record's
     // translation, nor one for a page whose sections the content does not carry.
     const stale = await getStaleTranslations(localeDir, sourceHashes)
     const orphaned = (await getOrphanedTranslations(localeDir, validPaths)).filter((o) => canJudge(o.path))
 
     // ⭐ Up to date only where a source was found to compare with. A translation with none
-    // — a record's, whose record the site content does not hold — is NOT CHECKED, and said
-    // so. ⛔ Until 2026-10-17 it was counted up to date, like every page translation of a
+    // — one for a record that is gone or holds no body — is NOT CHECKED, and said so.
+    // ⛔ Until 2026-10-17 it was counted up to date, like every page translation of a
     // prerendered site while this read the build's split content.
     const judged = (p) => stale.some((s) => s.path === p) || orphaned.some((o) => o.path === p)
     const upToDate = allPaths.filter((p) => !judged(p) && sourceHashes[p])
@@ -1217,92 +1220,57 @@ async function runInitFreeform(siteRoot, config, args) {
   }
 
   try {
-    // Find the source content
-    let sourceContent = null
-    let sourceHash = null
+    const { freeformPathsFor, recordBody, computeSourceHash, recordHash } = await import('@uniweb/build/i18n')
+    let source = null // { content, markdown } — what the translation replaces, as a document and as markdown
 
-    if (pathType.startsWith('pages/') || pathType.startsWith('page-ids/')) {
+    if (pathType.startsWith('records/')) {
+      const recordDir = pathType.slice('records/'.length)
+      source = await recordBody(siteRoot, recordDir, sectionId)
+      if (source && !source.content) {
+        error(`${pathType}/${sectionId} has no body to translate.`)
+        log(
+          `${colors.dim}A free-form translation replaces a record's body. Its other text is translated in ` +
+            `${config.localesDir}/records/${locale}.json ('uniweb i18n extract' lists it).${colors.reset}`
+        )
+        process.exit(1)
+      }
+    } else {
       // ⭐ THE PAGE WHOSE TRANSLATION IS READ FROM THIS PATH, by the rule the build reads it by
       // (`freeformPathsFor`): by its id, or by its route with each parameter written as its
       // directory names it (`pages/blog/[slug]`). ⛔ Until 2026-12-09 this compared the route as
       // written, so a parametric page was found only as `pages/blog/:slug`.
-      const { freeformPathsFor } = await import('@uniweb/build/i18n')
       const siteContent = await collectSourceContent(siteRoot)
 
       for (const page of siteContent.pages || []) {
-        const match = freeformPathsFor({ stableId: sectionId }, page).includes(relativePath)
-
-        if (match) {
-          // A section nested in another (a column of Columns, an `@` file) is found as well: the
-          // build applies a free-form translation to subsections too (build/src/i18n/merge.js).
-          const find = (sections) => {
-            for (const section of sections || []) {
-              if (section.stableId === sectionId) return section
-              const nested = find(section.subsections)
-              if (nested) return nested
-            }
-            return null
+        if (!freeformPathsFor({ stableId: sectionId }, page).includes(relativePath)) continue
+        // A section nested in another (a column of Columns, an `@` file) is found as well: the
+        // build applies a free-form translation to subsections too (build/src/i18n/merge.js).
+        const find = (sections) => {
+          for (const section of sections || []) {
+            if (section.stableId === sectionId) return section
+            const nested = find(section.subsections)
+            if (nested) return nested
           }
-          sourceContent = find(page.sections)?.content || null
-          if (sourceContent) break
+          return null
         }
-      }
-    } else if (pathType.startsWith('records/')) {
-      // ⛔ ADDRESSED BY THE RECORD, matching where the loader reads. The freeform
-      // tree is `records/<schema dirs>/<slug>.md`; this used to take
-      // `collections/<query>` and write a path nothing read — the loader moved
-      // and this did not.
-      //
-      // The record's CONTENT still lives in a query's materialization, so the
-      // query that covers this schema is resolved rather than named.
-      const poolDirs = pathType.slice('records/'.length)
-      const { resolveQueriesConfig, poolDirsForSchema } = await import('@uniweb/build/uwx')
-      let queryName = null
-      try {
-        const { declarations } = await resolveQueriesConfig(siteRoot)
-        for (const [name, decl] of Object.entries(declarations || {})) {
-          const dirs = decl.schema ? poolDirsForSchema(decl.schema) : null
-          if (dirs && dirs.join('/') === poolDirs) { queryName = name; break }
-        }
-      } catch {
-        /* no resolvable config — fall through to the not-found message below */
-      }
-      const dataPath = queryName
-        ? join(siteRoot, 'public', 'data', `${queryName}.json`)
-        : join(siteRoot, 'public', 'data', '__none__.json')
-
-      if (existsSync(dataPath)) {
-        const dataRaw = await readFile(dataPath, 'utf-8')
-        const items = JSON.parse(dataRaw)
-
-        for (const item of items) {
-          // A compiled record is named by `$name` — it carries no `slug` since 2026-09-27.
-          if (item.$name === sectionId) {
-            sourceContent = item.content
-            break
-          }
-        }
+        const content = find(page.sections)?.content
+        if (!content) continue
+        // ⛔ Until 2026-12-19 this kept the text of headings, paragraphs and lists and dropped the rest:
+        // links, images, emphasis, dividers, tables and data blocks.
+        const { proseMirrorToMarkdown } = await import('@uniweb/content-writer')
+        source = { content, markdown: proseMirrorToMarkdown(content) }
+        break
       }
     }
 
-    if (!sourceContent) {
+    if (!source) {
       error(`Source content not found for: ${pathType}/${sectionId}`)
       process.exit(1)
     }
 
-    // Convert ProseMirror to markdown (simplified - just extract text)
-    const markdown = proseMirrorToMarkdown(sourceContent)
-
-    // Create directory structure
     await mkdir(dirname(targetPath), { recursive: true })
-
-    // Write translation file
-    await writeFile(targetPath, markdown)
-
-    // Record hash in manifest
-    const { computeSourceHash, recordHash } = await import('@uniweb/build/i18n')
-    sourceHash = computeSourceHash(sourceContent)
-    await recordHash(freeformDir, relativePath, sourceHash)
+    await writeFile(targetPath, source.markdown.endsWith('\n') ? source.markdown : `${source.markdown}\n`)
+    await recordHash(freeformDir, relativePath, computeSourceHash(source.content))
 
     success(`Created free-form translation: ${relativePath}`)
     log(
@@ -1312,66 +1280,6 @@ async function runInitFreeform(siteRoot, config, args) {
     error(`Failed to initialize free-form translation: ${err.message}`)
     process.exit(1)
   }
-}
-
-/**
- * Convert ProseMirror document to markdown (simplified)
- */
-function proseMirrorToMarkdown(doc) {
-  if (!doc || !doc.content) return ''
-
-  const lines = []
-
-  for (const node of doc.content) {
-    if (node.type === 'heading') {
-      const level = node.attrs?.level || 1
-      const prefix = '#'.repeat(level)
-      const text = extractText(node)
-      lines.push(`${prefix} ${text}`)
-      lines.push('')
-    } else if (node.type === 'paragraph') {
-      const text = extractText(node)
-      if (text) lines.push(text)
-      lines.push('')
-    } else if (node.type === 'bulletList') {
-      for (const item of node.content || []) {
-        const text = extractText(item)
-        if (text) lines.push(`- ${text}`)
-      }
-      lines.push('')
-    } else if (node.type === 'orderedList') {
-      let num = 1
-      for (const item of node.content || []) {
-        const text = extractText(item)
-        if (text) lines.push(`${num}. ${text}`)
-        num++
-      }
-      lines.push('')
-    } else if (node.type === 'codeBlock') {
-      const lang = node.attrs?.language || ''
-      const text = extractText(node)
-      lines.push('```' + lang)
-      lines.push(text)
-      lines.push('```')
-      lines.push('')
-    } else if (node.type === 'blockquote') {
-      const text = extractText(node)
-      lines.push(`> ${text}`)
-      lines.push('')
-    }
-  }
-
-  return lines.join('\n').trim() + '\n'
-}
-
-/**
- * Extract text from a ProseMirror node
- */
-function extractText(node) {
-  if (!node) return ''
-  if (node.type === 'text') return node.text || ''
-  if (!node.content) return ''
-  return node.content.map(extractText).join('')
 }
 
 /**
@@ -1406,12 +1314,19 @@ async function runUpdateHash(siteRoot, config, args) {
 
     const {
       updateHash,
+      discoverFreeformTranslations,
       freeformSourceIndex,
+      recordSourceHashes,
       getStaleTranslations
     } = await import('@uniweb/build/i18n')
 
-    // The hash of each section's source, at every path the renderer reads its translation from
-    const { sourceHashes } = freeformSourceIndex(siteContent)
+    // The hash of each section's source, at every path the renderer reads its translation from,
+    // and of each translated record's body
+    const { records } = await discoverFreeformTranslations(locale, localesPath)
+    const sourceHashes = {
+      ...freeformSourceIndex(siteContent).sourceHashes,
+      ...(await recordSourceHashes(siteRoot, records))
+    }
 
     if (allStale) {
       // Update all stale translations

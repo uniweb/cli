@@ -77,3 +77,15 @@ test('a param named like a content field leaves the content as the body gave it'
   assert.equal(content.title, 'From the body')
   assert.deepEqual(content.items.map((item) => item.title), ['One', 'Two'])
 })
+
+// ⛔ Inspect split the file with a rule of its own, so it showed a section that is only its settings as
+// text, and left out the first card of one that opens with a divider (2026-12-19).
+test('inspect splits a file as the build does: a closing `---` at its end, and a divider at its top', async () => {
+  const settings = await inspected('---\ntype: Report\nlimit: 3\n---')
+  assert.equal(settings.type, 'Report')
+  assert.deepEqual(settings.params, { limit: 3 })
+  assert.deepEqual(settings.content.paragraphs ?? [], [])
+
+  const cards = await inspected('---\n\n# One\n\nWords.\n\n---\n\n# Two\n\nMore.\n')
+  assert.deepEqual(cards.content.items.map((i) => i.title), ['One', 'Two'])
+})

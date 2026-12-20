@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { computeSourceHash } from '@uniweb/build/i18n'
+import { markdownToProseMirror } from '@uniweb/content-reader'
 
 const CLI = join(dirname(dirname(fileURLToPath(import.meta.url))), 'src/index.js')
 
@@ -228,10 +229,98 @@ test('⭐ init-freeform finds a parametric page’s section by its directory’s
     assert.equal(manifestOf(root)['pages/blog/[slug]/article.md'].hash, computeSourceHash(doc('The article')))
   }))
 
+const plain = (out) => out.replace(/\x1b\[[0-9;]*m/g, '')
+const write = (root, rel, body) => {
+  mkdirSync(join(root, rel, '..'), { recursive: true })
+  writeFileSync(join(root, rel), body)
+}
+
+// ⛔ IT KEPT THE TEXT OF HEADINGS, PARAGRAPHS AND LISTS, and dropped the rest with nothing said: the
+// translation began without the section's links, images, emphasis, dividers and data (2026-12-19).
+test('⭐ init-freeform copies a section whole', () =>
+  withSite({}, (root) => {
+    const body = [
+      '---',
+      '# One',
+      '**Bold** words and [a link](/about).',
+      '![A house](lu-house)',
+      '![Plan](./plan.png){width=200}',
+      '---',
+      '# Two',
+      '| A | B |\n| --- | --- |\n| 1 | 2 |',
+      '```yaml:labels\nall: All\n```',
+    ].join('\n\n')
+    write(root, 'pages/about/cards.md', `---\ntype: Cards\n---\n\n${body}\n`)
+    write(root, 'pages/about/plan.png', '')
+    const { code, out, err } = run(['i18n', 'init-freeform', 'es', 'pages/about', 'cards', '--target', root])
+    assert.equal(code, 0, `${out}${err}`)
+    assert.equal(readFileSync(join(root, 'locales/freeform/es/pages/about/cards.md'), 'utf8'), `${body}\n`)
+  }))
+
+// ⛔ IT FOUND NO RECORD: it looked for the body in a query's compiled list, which holds briefs, so the
+// command the docs give answered "Source content not found" for every one (2026-12-19).
+test('⭐ init-freeform starts a record’s translation from the record’s own file', () =>
+  withSite({}, (root) => {
+    const body = '## Opening\n\n**Bold** words, [a link](/about).\n'
+    // A draft, which no build compiles, and no query covers it either.
+    write(root, 'records/article/opening.md', `---\ntitle: Opening\ndraft: true\n---\n\n${body}`)
+    const { code, out, err } = run(['i18n', 'init-freeform', 'es', 'records/article', 'opening', '--target', root])
+    assert.equal(code, 0, `${out}${err}`)
+    assert.equal(readFileSync(join(root, 'locales/freeform/es/records/article/opening.md'), 'utf8'), body)
+    assert.equal(manifestOf(root)['records/article/opening.md'].hash, computeSourceHash(markdownToProseMirror(body)))
+  }))
+
+test('init-freeform reads the body of a YAML record from the field its schema has for one', () =>
+  withSite({}, (root) => {
+    write(root, 'records/std/article/opening.yml', 'brief:\n  title: Opening\nbody:\n  content: |\n    The **body**.\n')
+    const { code, out, err } = run(['i18n', 'init-freeform', 'es', 'records/std/article', 'opening', '--target', root])
+    assert.equal(code, 0, `${out}${err}`)
+    assert.equal(readFileSync(join(root, 'locales/freeform/es/records/std/article/opening.md'), 'utf8'), 'The **body**.\n')
+  }))
+
+test('init-freeform says a record has no body, and where its other text is translated; or that there is no such record', () =>
+  withSite({}, (root) => {
+    write(root, 'records/article/bare.md', '---\ntitle: Bare\n---\n')
+    const bare = run(['i18n', 'init-freeform', 'es', 'records/article', 'bare', '--target', root])
+    assert.equal(bare.code, 1)
+    assert.match(plain(`${bare.out}${bare.err}`), /records\/article\/bare has no body to translate/)
+    assert.match(plain(`${bare.out}${bare.err}`), /locales\/records\/es\.json/)
+    const gone = run(['i18n', 'init-freeform', 'es', 'records/article', 'gone', '--target', root])
+    assert.equal(gone.code, 1)
+    assert.match(plain(`${gone.out}${gone.err}`), /Source content not found for: records\/article\/gone/)
+    for (const name of ['bare', 'gone']) assert.ok(!existsSync(join(root, `locales/freeform/es/records/article/${name}.md`)))
+  }))
+
+// ⛔ NOTHING COMPARED THEM: `status` listed a record's translation as not checked whatever its record
+// said, and `update-hash`, which `init-freeform` sends people to, found no source for one (2026-12-19).
+test('⭐ a record’s translation is judged by its record’s body, and update-hash takes it', () =>
+  withSite({}, (root) => {
+    const freeform = () => {
+      const { code, out, err } = run(['i18n', 'status', 'es', '--freeform', '--json', '--target', root])
+      assert.equal(code, 0, err)
+      const { es } = JSON.parse(out).locales
+      return { upToDate: es.upToDate, stale: es.stale.map((s) => s.path), notChecked: es.notChecked.map((s) => s.path) }
+    }
+    const record = 'records/article/hello.md'
+    write(root, record, '---\ntitle: Hello\n---\n\nThe first words.\n')
+    assert.deepEqual(freeform(), { upToDate: 1, stale: [record], notChecked: [] })
+
+    const one = run(['i18n', 'update-hash', 'es', 'records/article', 'hello', '--target', root])
+    assert.equal(one.code, 0, `${one.out}${one.err}`)
+    assert.deepEqual(freeform(), { upToDate: 2, stale: [], notChecked: [] })
+
+    // Its other text is translated with the strings, so a new title leaves the body's translation current.
+    write(root, record, '---\ntitle: Hello again\n---\n\nThe first words.\n')
+    assert.deepEqual(freeform().stale, [])
+    write(root, record, '---\ntitle: Hello again\n---\n\nOther words.\n')
+    assert.deepEqual(freeform().stale, [record])
+    const all = run(['i18n', 'update-hash', 'es', '--all-stale', '--target', root])
+    assert.equal(all.code, 0, `${all.out}${all.err}`)
+    assert.deepEqual(freeform(), { upToDate: 2, stale: [], notChecked: [] })
+  }))
+
 // ⛔ PLAIN `status` COUNTED ONLY THE STRINGS. It said 100% over a free-form translation gone
 // stale, and the hint that sends people to it says it lists what is left (2026-10-27).
-const plain = (out) => out.replace(/\x1b\[[0-9;]*m/g, '')
-
 test('⭐ status sums up the free-form translations: what is stale, what is orphaned', () =>
   withSite({ storyHash: 'deadbeef' }, (root) => {
     const { code, out, err } = run(['i18n', 'status', '--target', root])
