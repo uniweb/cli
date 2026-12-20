@@ -73,6 +73,7 @@ import {
 import { readSiteConfig } from '@uniweb/build/site'
 import { isWorkspaceRoot, workspacePackages } from '../utils/workspace-packages.js'
 import { newerInput } from '../utils/foundation-freshness.js'
+import { oneBuildAtATime } from '../utils/one-build-at-a-time.js'
 
 // Colors for terminal output
 const colors = {
@@ -179,10 +180,20 @@ async function runLocalVite(projectDir, args) {
   await runCommand(process.execPath, [viteBin, ...args], projectDir)
 }
 
+/** Say whose build this one waits for, as `oneBuildAtATime` does when there is one. */
+function waitingFor(projectDir) {
+  return ({ pid }) =>
+    info(`${basename(projectDir)} is being built${pid ? ` by process ${pid}` : ''} — waiting for that to end`)
+}
+
 /**
- * Build a foundation
+ * Build a foundation, in its turn
  */
-async function buildFoundation(projectDir, options = {}) {
+function buildFoundation(projectDir) {
+  return oneBuildAtATime(projectDir, () => runFoundationBuild(projectDir), { onWait: waitingFor(projectDir) })
+}
+
+async function runFoundationBuild(projectDir) {
   const srcDir = resolveFoundationSrcPath(projectDir)
 
   info('Building foundation...')
@@ -268,7 +279,9 @@ async function buildFoundation(projectDir, options = {}) {
  * Freshness: a built artifact (`dist/entry.js` or the legacy `dist/foundation.js`)
  * exists, and nothing its build reads is newer: the foundation's sources and
  * those of every library it bundles (`newerInput`, `utils/foundation-freshness.js`,
- * the rule `register` follows too).
+ * the rule `register` follows too). It is judged in the foundation's turn
+ * (`oneBuildAtATime`): while someone else is building it, `dist/` is half
+ * written, and once they are done there is nothing left to build.
  *
  * Both artifact names are accepted because the foundation build emitter
  * was renamed `dist/foundation.js → dist/entry.js` in `@uniweb/build`
@@ -276,7 +289,13 @@ async function buildFoundation(projectDir, options = {}) {
  * the legacy name; we don't want the cascade to keep rebuilding such a
  * foundation forever just because the new name is missing.
  */
-export async function ensureFoundationFresh(foundationDir, label = 'foundation') {
+export function ensureFoundationFresh(foundationDir, label = 'foundation') {
+  return oneBuildAtATime(foundationDir, () => bringUpToDate(foundationDir, label), {
+    onWait: waitingFor(foundationDir)
+  })
+}
+
+async function bringUpToDate(foundationDir, label) {
   const distArtifact = findFoundationDistArtifact(foundationDir)
 
   if (!distArtifact) {
@@ -284,7 +303,7 @@ export async function ensureFoundationFresh(foundationDir, label = 'foundation')
       `Local ${label} not built yet — building ${basename(foundationDir)} first`
     )
     log('')
-    await buildFoundation(foundationDir)
+    await runFoundationBuild(foundationDir)
     log('')
     return { built: true, reason: 'missing' }
   }
@@ -298,7 +317,7 @@ export async function ensureFoundationFresh(foundationDir, label = 'foundation')
         : `Local ${label} sources changed — rebuilding ${basename(foundationDir)}`
     )
     log('')
-    await buildFoundation(foundationDir)
+    await runFoundationBuild(foundationDir)
     log('')
     return { built: true, reason: 'stale' }
   }
@@ -590,9 +609,14 @@ async function buildSiteLink(projectDir, options = {}) {
 }
 
 /**
- * Build a site
+ * Build a site, in its turn: from its foundation to its last page, since each step
+ * after Vite's writes into the same `dist/`.
  */
-async function buildSite(projectDir, options = {}) {
+function buildSite(projectDir, options = {}) {
+  return oneBuildAtATime(projectDir, () => runSiteBuild(projectDir, options), { onWait: waitingFor(projectDir) })
+}
+
+async function runSiteBuild(projectDir, options) {
   const {
     prerender = false,
     foundationDir,
