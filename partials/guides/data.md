@@ -68,7 +68,7 @@ brief:
 The body — `body.content`.
 ```
 
-**References name the record they point at**: `speaker: ada` for `records/speaker/ada.yml`; a `many` ref is a list of names. A component receives `{ entity, brief }` (`talk.speaker.brief.name`). `uniweb validate` and a push report names matching no record; a pull writes names back.
+**References name the record they point at**: `speaker: ada` for `records/speaker/ada.yml`; a `many` ref is a list of names. A component receives `{ entity, brief }`, and a reference to a draft is left out (the key absent, a list shorter), on every host: read `talk.speaker?.brief.name`. `uniweb validate` and a push report names matching no record; a pull writes names back.
 
 **`records/folder.yml`** — optional, only for folders; moves with the directory (`paths.records`). Needed only when a query wants a *slice*:
 
