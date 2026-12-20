@@ -2987,7 +2987,8 @@ test('rebankSyncHashes makes the tree a fixed point for probeUnpushed', async ()
       `control: an unbanked site must have something to send — got ${JSON.stringify(cold)}`
     )
 
-    const banked = await rebankSyncHashes(dir, ORIGIN)
+    const { siteProjectToDocument } = await import('@uniweb/build/uwx')
+    const banked = await rebankSyncHashes(dir, ORIGIN, { siteDoc: await siteProjectToDocument(dir) })
     assert.ok(banked > 0, `re-bank wrote no hashes (${banked})`)
 
     const warm = await probeUnpushed(dir, { backend: ORIGIN })
@@ -3040,24 +3041,26 @@ test('rebankSyncHashes: a record the pull did not take stays to send, and the fo
     }
     mapRecords({ [A]: A })
 
-    await rebankSyncHashes(site, ORIGIN, { recordDocs: [{ $uuid: A, $schema: '@acme/note' }] })
+    // The site's content as the pull took it: what the files say.
+    const { emitSyncPackages, siteProjectToDocument } = await import('@uniweb/build/uwx')
+    const siteDoc = await siteProjectToDocument(site)
+    await rebankSyncHashes(site, ORIGIN, { siteDoc, recordDocs: [{ $uuid: A, $schema: '@acme/note' }] })
     const after = await probeUnpushed(site, { backend: ORIGIN })
     assert.equal(after.changed, 2, `the new record and the folder that places it — got ${JSON.stringify(after)}`)
 
     // …and a cache the old re-bank poisoned heals — the whole tree banked, as it did: a hash for a
     // record this backend never accepted is dropped, not kept.
-    const { emitSyncPackages } = await import('@uniweb/build/uwx')
     const tree = await emitSyncPackages(site, { backend: ORIGIN, sendAll: true })
     writeSyncCache(site, ORIGIN, tree.hashes, {})
     assert.equal((await probeUnpushed(site, { backend: ORIGIN })).changed, 0, 'control: the poisoned cache hides it')
-    await rebankSyncHashes(site, ORIGIN, { recordDocs: [{ $uuid: A, $schema: '@acme/note' }] })
+    await rebankSyncHashes(site, ORIGIN, { siteDoc, recordDocs: [{ $uuid: A, $schema: '@acme/note' }] })
     const healed = await probeUnpushed(site, { backend: ORIGIN })
     assert.ok(healed.changed >= 1, `a record the backend never accepted is sent — got ${JSON.stringify(healed)}`)
 
     // CONTROL — once the backend holds it too, a pull that takes both leaves nothing to send.
     writeFileSync(join(site, 'records', 'note', 'b.yml'), `$uuid: ${B}\ntitle: Written since\n`)
     mapRecords({ [A]: A, [B]: B })
-    await rebankSyncHashes(site, ORIGIN, { recordDocs: [{ $uuid: A, $schema: '@acme/note' }, { $uuid: B, $schema: '@acme/note' }] })
+    await rebankSyncHashes(site, ORIGIN, { siteDoc, recordDocs: [{ $uuid: A, $schema: '@acme/note' }, { $uuid: B, $schema: '@acme/note' }] })
     const settled = await probeUnpushed(site, { backend: ORIGIN })
     assert.equal(settled.changed, 0, `control: nothing to send — got ${JSON.stringify(settled)}`)
   } finally {

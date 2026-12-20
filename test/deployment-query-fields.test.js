@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { emitSyncPackages } from '@uniweb/build/uwx'
+import { emitSyncPackages, siteProjectToDocument } from '@uniweb/build/uwx'
 import {
   deploymentFields,
   writeSyncCache,
@@ -108,7 +108,7 @@ test('⭐ `status` after a push that sent the mark finds nothing to send', async
 test('⭐ a pull re-banks with the deployment’s keys — the next push finds nothing to send', async () => {
   const { root, site } = makeSite()
   try {
-    await rebankSyncHashes(site, ORIGIN, { fields: { queryFields: FIELDS } })
+    await rebankSyncHashes(site, ORIGIN, { siteDoc: await siteProjectToDocument(site), fields: { queryFields: FIELDS } })
     const pushed = await emitSyncPackages(site, { backend: ORIGIN, queryFields: FIELDS, priorHashes: readSyncCache(site, ORIGIN) })
     assert.equal(pushed.siteContent, null)
 
@@ -120,7 +120,7 @@ test('⭐ a pull re-banks with the deployment’s keys — the next push finds n
 test('CONTROL — a fresh clone re-banked without them, as every pull did, reads as changed', async () => {
   const { root, site } = makeSite()
   try {
-    await rebankSyncHashes(site, ORIGIN)
+    await rebankSyncHashes(site, ORIGIN, { siteDoc: await siteProjectToDocument(site) })
     const pushed = await emitSyncPackages(site, { backend: ORIGIN, queryFields: FIELDS, priorHashes: readSyncCache(site, ORIGIN) })
     assert.ok(pushed.siteContent)
   } finally {

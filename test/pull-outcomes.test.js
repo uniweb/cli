@@ -18,6 +18,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { siteProjectToDocument } from '@uniweb/build/uwx'
 import { agreedVersions, mountedPagesMoved } from '../src/commands/pull.js'
 import { rebankSyncHashes, readSyncCache } from '../src/backend/site-sync.js'
 
@@ -50,8 +51,9 @@ test('⭐ a pull that left the files and the backend apart banks no hash for the
   writeFileSync(join(dir, 'pages', 'home', 'hero.md'), '# Hello\n')
   const siteKeys = () => Object.keys(readSyncCache(dir, ORIGIN)).filter((k) => k.startsWith('@uniweb/site-content '))
 
-  await rebankSyncHashes(dir, ORIGIN, { contentTaken: true })
+  const siteDoc = await siteProjectToDocument(dir)
+  await rebankSyncHashes(dir, ORIGIN, { siteDoc })
   assert.equal(siteKeys().length, 1, 'CONTROL — agreed, the site\'s content is banked')
-  await rebankSyncHashes(dir, ORIGIN, { contentTaken: true, contentAgreed: false })
+  await rebankSyncHashes(dir, ORIGIN, { siteDoc, contentAgreed: false })
   assert.deepEqual(siteKeys(), [])
 })

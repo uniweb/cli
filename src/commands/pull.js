@@ -115,6 +115,7 @@ import {
   writeHeldTypes,
   readItemBaseVersions
 } from '../backend/site-sync.js'
+import { ownReading } from '../backend/own-reading.js'
 import { resolveWorkspace } from '../backend/workspace.js'
 import { siteRoots, sentRoots, laneRoots, unsentPaths, pageRoots, writableMounts, refusedMountLines, heldMountLines, levelsAboveRepository } from '../utils/site-roots.js'
 import { sectionFilesNamedTwice, describeSectionsNamedTwice } from '@uniweb/build/site'
@@ -684,27 +685,34 @@ async function keepWhatMeansTheSame({ standIn, repo, origin, declarations, field
   if (!ours.size) return []
   const opts = { ...(declarations?.size ? { declarations } : {}), fields }
   const kept = []
-  // What the emits print is a comparison's, not this pull's to say.
-  const said = { warn: console.warn, log: console.log, info: console.info }
-  console.warn = console.log = console.info = () => {}
   try {
     // This copy's text everywhere: the files each backend one is tried among.
     for (const [path, bytes] of ours) writeFileSync(join(dir, path), bytes)
-    const mine = await entityHashes(dir, origin, opts)
+    const mine = await unsaid(() => entityHashes(dir, origin, opts))
     if (mine) {
       for (const [path, bytes] of theirs) {
         writeFileSync(join(dir, path), bytes)
-        const tried = await entityHashes(dir, origin, opts)
+        const tried = await unsaid(() => entityHashes(dir, origin, opts))
         if ((tried && sameHashes(tried, mine)) || sameButAssetForms(path, ours.get(path), bytes)) kept.push(path)
         writeFileSync(join(dir, path), ours.get(path))
       }
     }
   } finally {
-    Object.assign(console, said)
     // The backend's text back wherever it says something else.
     for (const [path, bytes] of theirs) if (!kept.includes(path)) writeFileSync(join(dir, path), bytes)
   }
   return kept
+}
+
+// What `fn` comes to, with what it prints left out: an emit made to compare says nothing this pull means.
+async function unsaid(fn) {
+  const said = { warn: console.warn, log: console.log, info: console.info }
+  console.warn = console.log = console.info = () => {}
+  try {
+    return await fn()
+  } finally {
+    Object.assign(console, said)
+  }
 }
 
 function sameHashes(a, b) {
@@ -1367,7 +1375,23 @@ export async function pull(args = [], deps = {}) {
   let outsideLanguages = []
   // A `blueprint.yml` the pull left as it was, and why (`@uniweb/build/uwx`, `writePulledBlueprint`).
   let blueprintKept = null
+  // What the files say more of than the backend holds, with nothing changed there: written as they say it.
+  let own = null
   try {
+    if (base && !force) {
+      own = await unsaid(() =>
+        ownReading({
+          siteDir: projDir,
+          origin: client.origin,
+          repo,
+          base,
+          siteDoc,
+          recordDocs: folderTaken?.recordDocs,
+          versions: { ...content?.itemVersions, ...folderLane?.versions },
+          emit: { ...(declarations.size ? { declarations } : {}), fields }
+        })
+      )
+    }
     if (siteDoc) {
       // Re-base the page attribution. The pulled document IS the backend's own
       // representation, so it becomes the remote base directly. We CLEAR the local
@@ -1421,7 +1445,7 @@ export async function pull(args = [], deps = {}) {
       // built `dist/` only, and such a copy wrote a typed folder's records again in their type's folder.
       const foundationDeclared = await readSiteFoundationDeclarations(projDir)
       const report = siteContentDocumentToProject({
-        document: siteDoc,
+        document: own?.siteDoc ?? siteDoc,
         siteRoot: projDir,
         foundation: foundationDeclared,
         // Which backend's asset ids to read back as the author's own paths. Without
@@ -1480,7 +1504,7 @@ export async function pull(args = [], deps = {}) {
       pulledRecordDocs = recordDocs
       const report = recordsToProject({
         folderDoc,
-        recordDocs,
+        recordDocs: own?.recordDocs ?? recordDocs,
         siteRoot: projDir,
         opts: {
           // Whose record map to read and extend.
@@ -1636,11 +1660,12 @@ export async function pull(args = [], deps = {}) {
     if (projected) {
       try {
         await rebankSyncHashes(projDir, client.origin, {
+          siteDoc,
           recordDocs: pulledRecordDocs,
           ...(declarations.size ? { declarations } : {}),
           fields,
-          contentTaken: Boolean(siteDoc),
-          contentAgreed: !heldPages.length && !mountedMoved.length
+          contentAgreed: !heldPages.length && !mountedMoved.length,
+          own: own?.banked
         })
       } catch (err) {
         note(`! could not re-bank the sync cache: ${err.message}`)
@@ -1916,11 +1941,19 @@ export async function pull(args = [], deps = {}) {
       for (const [s, p] of merge.changed.slice(0, 12)) note(`  ${label[s] || s} ${p}`)
       if (merge.changed.length > 12) note(`  … and ${merge.changed.length - 12} more`)
       if (force) note('What they held is in the commit before this one (`git diff HEAD^1 HEAD`), unless it was never committed.')
+      // ⭐ Said, since no commit changed them: `uniweb status` counts them as waiting to be pushed.
+      if (own) {
+        note(`${own.files.length} file(s) here hold what it does not have yet — \`uniweb push\` sends them:`)
+        for (const p of own.files.slice(0, 12)) note(`  ${p}`)
+        if (own.files.length > 12) note(`  … and ${own.files.length - 12} more`)
+      }
     } else if (!merge.conflicted.length) {
       // ⛔ Nothing changed in the files is not the files holding what the backend has: what
       // this copy changed since the base, the backend lacks. Until 2026-10-18 it said they
       // held it either way — measured over a revert the backend did not have yet.
-      const ahead = merge.theirs ? filesDifferFrom(repo, merge.theirs, roots, unsentPaths(siteDir)) : []
+      // …and what its files say more of, with no change to show for it (`ownReading`).
+      const changed = merge.theirs ? filesDifferFrom(repo, merge.theirs, roots, unsentPaths(siteDir)) : []
+      const ahead = [...new Set([...changed, ...(own?.files ?? [])])]
       if (!ahead.length) note(`Your files already hold what ${client.origin} has.`)
       else {
         note(`Nothing new from ${client.origin}. ${ahead.length} file(s) here hold changes it does not have yet — \`uniweb push\` sends them:`)

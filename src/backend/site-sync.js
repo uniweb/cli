@@ -49,6 +49,7 @@ import {
   computeUnitHashes,
   collectSiteUnits,
   collectUnitUuids,
+  entityContentHash,
   heldUnitsOf,
   collectFolderItemUuids,
   collectFolderRecordTypes,
@@ -124,7 +125,7 @@ function inflatedSizeOfUwx(buf) {
 
 // Every entity `$`-document of a `.uwx` in the order it was submitted — the manifest's, which is
 // what a push's `finalized[].index` counts in. null where a listed file is missing or unreadable.
-function submittedDocsFromUwx(buf) {
+export function submittedDocsFromUwx(buf) {
   if (!buf || buf.length < 2 || buf[0] !== 0x50 || buf[1] !== 0x4b) return []
   const files = readZip(buf)
   let entries
@@ -2129,15 +2130,26 @@ export async function keepTranslationsOfEdits({ client, siteDir, pkg, note }) {
   }
 }
 
+/**
+ * What each item of the site hashed to at the last sync: `local`, each unit as the files said it, and
+ * `remote`, as the backend held it, both by the unit's path; and `items`, the settings, queries, services
+ * and extensions as the files said them, by key (`itemHashes`).
+ */
 export function readUnitBases(siteDir, backend) {
   const v = readMap(siteDir, backend, 'unitBases')
-  return { local: v.local || {}, remote: v.remote || {} }
+  return { local: v.local || {}, remote: v.remote || {}, items: v.items || {} }
 }
 export function writeUnitBases(siteDir, backend, patch) {
   if (!patch) return
   updateSyncCache(siteDir, backend, {
     unitBases: { ...readUnitBases(siteDir, backend), ...patch }
   })
+}
+/** Each item of a site-content document that is no unit — its settings, a query — hashed, by its key. */
+function itemHashes(doc) {
+  const out = {}
+  for (const [key, { record }] of siteItemsByKey(doc)) if (!key.startsWith('unit:')) out[key] = entityContentHash(record)
+  return out
 }
 
 /**
@@ -2204,7 +2216,7 @@ export async function probeUnpushed(siteDir, { backend = null, sendAll = false }
  * Offline by design — measured at zero HTTP requests, a property the cross-client
  * flows rely on.
  */
-async function comparisonEmit(
+export async function comparisonEmit(
   siteDir,
   { backend = null, priorHashes = {}, sendAll = false, declarations = null, fields = null, heldUnits = undefined, extra = {} } = {}
 ) {
@@ -2280,22 +2292,42 @@ export async function entityHashes(siteDir, backend = null, { declarations, fiel
  * in between should send nothing, and clearing would make it send everything.
  *
  * @param {object} [opts]
+ * @param {object|null} [opts.siteDoc] - the site-content document the pull took; with none, what
+ *        was banked for the site's content stays
  * @param {object[]} [opts.recordDocs] - the record documents the pull took; their list items'
  *        identity is banked against the files just written (`readRecordItemUuids`)
  * @param {Map<string,object>} [opts.declarations] - the Models the pull read, by name — so a
  *        site whose foundation is not in the project (a clone's) can be re-banked offline
+ * @param {boolean} [opts.contentAgreed] - false when the pull left some page as the files have it
+ * @param {object|null} [opts.own] - what the files say more of than the backend holds, with what was
+ *        banked for each (`ownReading`'s `banked`): left as it was, for the next push to send
  */
-export async function rebankSyncHashes(siteDir, backend = null, { recordDocs, declarations, fields = null, contentTaken = false, contentAgreed = true } = {}) {
+export async function rebankSyncHashes(siteDir, backend = null, { siteDoc = null, recordDocs, declarations, fields = null, contentAgreed = true, own = null } = {}) {
   // ⛔ With the keys this deployment's Sections take, when the caller has them (`deploymentFields`):
   // they shape the document the next push sends (`typed_by_data_key`, `og_title`), so a hash banked
   // without them marks a clone's first push as changed. Until 2026-09-26 a pull banked none.
   const pkg = await comparisonEmit(siteDir, { backend, sendAll: true, declarations, fields })
-  writeSyncCache(siteDir, backend, onlyWhatThePullTook(siteDir, backend, pkg, recordDocs, { contentAgreed }), pkg.applied || {})
   // ⭐ And the local unit base, from what this copy would send for the content the pull took, so a
   // refusal after a pull can tell this copy's edits from the backend's. ⛔ Until 2026-10-30 a pull
   // left it empty, and the next refusal said "No record of your last sync" just after one.
-  const sendsNow = contentTaken && pkg.siteContent ? entityDocFromUwx(pkg.siteContent.buffer) : null
-  if (sendsNow) writeUnitBases(siteDir, backend, { local: computeUnitHashes(sendsNow) })
+  const sendsNow = siteDoc ? sentSiteDocument(pkg) : null
+  if (sendsNow) {
+    const held = collectSiteUnits(siteDoc)
+    const uuids = collectUnitUuids(siteDoc)
+    const local = computeUnitHashes(sendsNow)
+    for (const path of Object.keys(local)) {
+      const was = own?.units[uuids[path]]
+      if (was) local[path] = was
+      // ⛔ A page the files hold and the backend does not is still to send — one added to a mounted
+      // folder since the last push, which the pull reads as it is now. Until 2026-12-20 it was banked
+      // with the rest, and the next push said there was nothing to send.
+      if (!held.has(path)) delete local[path]
+      if (was || !held.has(path)) contentAgreed = false
+    }
+    if (Object.keys(own?.items || {}).length) contentAgreed = false
+    writeUnitBases(siteDir, backend, { local, items: { ...itemHashes(sendsNow), ...own?.items } })
+  }
+  writeSyncCache(siteDir, backend, onlyWhatThePullTook(siteDir, backend, pkg, recordDocs, { contentTaken: Boolean(siteDoc), contentAgreed, own }), pkg.applied || {})
   // ⭐ And the identity of the records' list items, from the documents the pull just took:
   // the files it wrote hold the stored items in stored order, so the emit over them pairs
   // with each document item for item.
@@ -2307,7 +2339,7 @@ export async function rebankSyncHashes(siteDir, backend = null, { recordDocs, de
       backend,
       (pkg.records?.index || []).map((entry) => {
         const uuid = entry.ownId ? recordUuids[entry.ownId] : null
-        return { uuid, lists: entry.lists, returned: uuid ? byUuid.get(uuid) : null }
+        return { uuid, lists: entry.lists, returned: uuid && !own?.records.has(uuid) ? byUuid.get(uuid) : null }
       })
     )
   }
@@ -2315,7 +2347,7 @@ export async function rebankSyncHashes(siteDir, backend = null, { recordDocs, de
 }
 
 /**
- * The hashes a pull may bank: the tree's, except for a record the pull did not take.
+ * The hashes a pull may bank: the tree's, except for what the pull did not take.
  *
  * ⛔ ONLY WHAT CAME FROM THE BACKEND IS AGREED. A record on disk that the backend did not
  * hand back — written since the last push, or one a push had refused — is not in sync
@@ -2325,20 +2357,27 @@ export async function rebankSyncHashes(siteDir, backend = null, { recordDocs, de
  * no identity from it — is always sent: a hash it has banked can only be that mistake's.
  * One it did accept keeps what the last push banked. The folder keeps its hash too while
  * it places such a record. A pull that took no records (`--no-records`, a 304) leaves
- * every record's hash as it was.
+ * every record's hash as it was, and one that took only records the site's content's. ⛔ Until
+ * 2026-12-20 that one banked the site's content as the files say it now, so what a newer version reads
+ * in them, or a page added to a mounted folder, was never sent.
  *
  * @param {object[]|undefined} recordDocs - the record documents the pull took
  */
-function onlyWhatThePullTook(siteDir, backend, pkg, recordDocs, { contentAgreed = true } = {}) {
+function onlyWhatThePullTook(siteDir, backend, pkg, recordDocs, { contentTaken, contentAgreed, own }) {
   const hashes = { ...(pkg.hashes || {}) }
-  // ⭐ A site whose files do not hold some page as the backend does — a mounted page the app changed,
-  // one held because its file cannot say the change — is not agreed: its hash is not banked, so the next
-  // push sends it, the folder winning where it is read-only and the gate keeping a held page's.
-  if (!contentAgreed) for (const key of Object.keys(hashes)) if (key.startsWith('@uniweb/site-content ')) delete hashes[key]
   const prior = readSyncCache(siteDir, backend)
   const keep = (key) => {
     if (Object.hasOwn(prior, key)) hashes[key] = prior[key]
     else delete hashes[key]
+  }
+  // ⭐ A site whose files do not hold some page as the backend does — a mounted page the app changed,
+  // one held because its file cannot say the change, one the files say more of — is not agreed: its hash
+  // is not banked, so the next push sends it, the folder winning where it is read-only and the gate
+  // keeping a held page's.
+  for (const key of Object.keys(hashes)) {
+    if (!key.startsWith('@uniweb/site-content ')) continue
+    if (!contentTaken) keep(key)
+    else if (!contentAgreed) delete hashes[key]
   }
   const taken = new Set((recordDocs || []).map((d) => d?.$uuid).filter(Boolean))
   const recordUuids = readBackendState(siteDir, backend).records || {}
@@ -2346,9 +2385,12 @@ function onlyWhatThePullTook(siteDir, backend, pkg, recordDocs, { contentAgreed 
   for (const entry of pkg.records?.index || []) {
     if (entry.kind === 'folder') continue // the folder itself — held below while it places one
     const theirs = entry.ownId ? recordUuids[entry.ownId] : null
-    if (theirs && taken.has(theirs)) continue
-    notTaken++
     const key = `${entry.model} ${entry.id}`
+    if (theirs && taken.has(theirs)) {
+      if (own?.records.has(theirs)) keep(key)
+      continue
+    }
+    notTaken++
     if (theirs) keep(key)
     else delete hashes[key]
   }
@@ -3023,7 +3065,7 @@ export async function pushSyncPackages({
     // copy of it are the two sides' new agreed state.
     const patch = {}
     const ours = sentSiteDoc
-    if (ours) patch.local = computeUnitHashes(ours)
+    if (ours) Object.assign(patch, { local: computeUnitHashes(ours), items: itemHashes(ours) })
     // `finalized[].document` is the backend's own representation, read back from
     // the stored row — the only remote-side base a push can produce.
     const theirs = siteFinalizedDoc?.pages ? siteFinalizedDoc : null
