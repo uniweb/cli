@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-20T00:56:17.889Z",
+  "generatedAt": "2026-12-20T01:55:58.149Z",
   "packages": {
     "@uniweb/agent": {
       "version": "0.1.8"
@@ -9,10 +9,10 @@
       "version": "1.29.0"
     },
     "@uniweb/content-reader": {
-      "version": "1.5.18"
+      "version": "1.5.19"
     },
     "@uniweb/content-writer": {
-      "version": "1.3.7"
+      "version": "1.3.8"
     },
     "@uniweb/core": {
       "version": "1.6.27"
