@@ -53,7 +53,7 @@ Skip it and prose is unstyled (lists lose bullets) while the markup looks right;
 **Text:** `H1`–`H6`, `P`, `Span`, `Div`, `Text`, `PlainText`
 **Content:** `Section`, `Prose`, `Article`, `Render` (ProseMirror → React), `ChildBlocks`, `ChildGrid`, `splitContent()`
 **Media:** `Visual` (a `content.media` item by kind; or first of inset/video/image), `Image`, `Media` (video), `Icon`, `Asset`, `SectionBackground`
-**Navigation:** `Link`, `useActiveRoute()`, `useWebsite()`, `useRouting()`
+**Navigation:** `Link`, `useActiveRoute()`, `useWebsite()`, `useRouting()`; a page's own addresses: `Subroutes`, `SubrouteLink`, `useSubroute()` (below)
 **Header/layout:** `useScrolled(threshold)`, `useMobileMenu()`, `useAppearance()`
 **Overlays:** `Overlay`
 **Keyboard:** `useShortcut('mod+k', fn)`, `useShortcuts({…})`, `useShortcutLabel('mod+k')` — `mod` is Cmd on Apple, Ctrl elsewhere; the label renders per platform
@@ -400,6 +400,49 @@ const overPhoto = (info?.state?.tone ?? info?.context?.tone) === 'photo'
 ```
 
 Key names are yours.
+
+## A page's own addresses: subroutes
+
+An address has two parts: the site's, which names a page, and the page's, which is its state. The query and the fragment are always the page's, and on a page that says `subroutes: true` the path below its own address is too: every address below it that reaches no page below it is that page, and the code on it draws the state the rest names, its **subroute**. A members' area at `/board` shows `/board/members/42` as its `/members/42`, a document viewer a document's path, a map a place. Each is a state of one page, with its title, its head and its one entry in the sitemap; a page for each record is a parametric page instead (`[slug]`, data guide).
+
+```yaml
+# pages/board/page.yml, beside board.md (type: Board). A page that is one .md file says it in its frontmatter.
+title: Board
+subroutes: true
+```
+
+```js
+// sections/Board/meta.js: the type reads the path below its page
+export default { title: 'Board', subroutes: true }
+```
+
+```jsx
+import { Subroutes, SubrouteLink, Text } from '@uniweb/kit'
+
+export default function Board({ content }) {
+  return (
+    <>
+      <nav>
+        <SubrouteLink to="/"><Text as="span" text={content.title} /></SubrouteLink>
+        <SubrouteLink to="/members"><Text as="span" text={content.items[0]?.title} /></SubrouteLink>
+      </nav>
+      <Subroutes
+        routes={{ '/': <Overview />, '/members': Members, '/members/:id': <Member words={content} /> }}
+        notFound={<NoSuchScreen words={content} />}
+      />
+    </>
+  )
+}
+```
+
+- `Subroutes` draws the state whose pattern matches the subroute, in the site's route syntax written from the page's own address: `:id` takes one segment, a final `:path*` the rest. A static pattern wins over one with a parameter, then the order written. What a pattern captures reaches the state as props, a component's or an element's (`<Member id="42" words={content} />`).
+- `notFound` shows for a subroute none of them names, and a host that renders the visit's first view answers that address as not found. The page's own address is the site's, so it is never not found.
+- `useSubroute()` gives `path` (`/members/42`, decoded; `/` at the page itself), `navigate(to, { replace })`, and `href(to)`, the whole address with the site's base, for a copied link or `window.open`. Write every `to` from the page's own address, a query or a fragment included: kit adds the page's route in the reader's language, so the code works wherever the site puts the page. A subroute is never translated, and the current query and fragment are `useRouting().useLocation()`'s.
+- `<SubrouteLink to="/members">` is the site's own `Link` to a subroute, with `aria-current="page"` on the one it names.
+- Add no router of your own: the site's router owns the address, and these give the page its part of it.
+- A page below it keeps its own address, and what is below that page is its own to own: `pages/board/help/` is the site's page at `/board/help`, and `/board/help/x` is not found unless it says `subroutes: true` too. A parametric page may own the path below it (`/projects/7/files/a` is project 7's page at `/files/a`); a catch-all (`[...path]`) owns none, since its parameter takes the rest.
+- The first view a host renders is the page at the address asked, so it shows the state the browser will. A static build writes each page at its own address only; on a static host an address below it reaches the browser through the site's not-found page, with the host's not-found status, and the browser draws its state.
+- A build notes a type that declares `subroutes: true` on a page that doesn't, a page that says it with no section reading it, and a catch-all that says it. On a page that owns no path below it, `useSubroute().path` is `/`.
 
 ## block, website, page
 

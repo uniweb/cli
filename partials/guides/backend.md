@@ -18,50 +18,27 @@ if (!isBackendEnabled()) return <StaticVersion />   // synchronous
 
 When the site has no backend, draw nothing — not a disabled control, not "sign-in unavailable". Render the version that never needed one.
 
-## The app: one section type, on addresses of its own
+## The app: one section type, on its page's addresses
 
-A site's signed-in part is one app: a section type that is a React application, on a page the site chooses. That page says `app: true`, and every address below it that no page below it answers is then the app's: on a board at `/board`, `/board/members/42` is the app's `/members/42`. Its params configure it, its content gives its name and its words, and its screens are your components. Nobody composes its parts, so a screen is never a section type or a page of its own.
-
-```js
-// src/sections/Board/meta.js: the type that is the app
-export default { title: 'Board', app: true }
-```
-
-```yaml
-# pages/board/page.yml, beside board.md (type: Board). A page that is one .md file says it in its frontmatter.
-title: Board
-app: true
-```
+A site's signed-in part is one app: a section type that is a React application, on a page the site chooses that owns the path below it (`subroutes: true`; foundation guide, *A page's own addresses*). On a board at `/board`, `/board/members/42` is the app's `/members/42`. Its params configure it, its content gives its name and its words, and its screens are its states. Nobody composes its parts, so a screen is never a section type or a page of its own.
 
 ```jsx
-import { Text } from '@uniweb/kit'
-import { AppLink, AppRoutes, SignedIn, SignedOut } from '@uniweb/sdk'
+import { Subroutes } from '@uniweb/kit'
+import { SignedIn, SignedOut } from '@uniweb/sdk'
 
 export default function Board({ content }) {
   return (
     <>
       <SignedOut><SignInForm words={content} /></SignedOut>
       <SignedIn>
-        <nav>
-          <AppLink to="/"><Text as="span" text={content.title} /></AppLink>
-          <AppLink to="/members"><Text as="span" text={content.items[0]?.title} /></AppLink>
-        </nav>
-        <AppRoutes
-          routes={{ '/': <Overview />, '/members': Members, '/members/:id': <Member words={content} /> }}
-          fallback={<NoSuchScreen />}
-        />
+        <Subroutes routes={{ '/': <Overview />, '/members': Members, '/members/:id': <Member words={content} /> }} />
       </SignedIn>
     </>
   )
 }
 ```
 
-- `AppRoutes` shows the screen whose pattern matches the app's address, in the site's route syntax from the app's root: `:id` takes one segment, a final `:path*` the rest. A static pattern wins over one with a parameter, then the order written. What a pattern captures reaches the screen as props, a component's or an element's (`<Member id="42" words={content} />`), and `fallback` shows for an address none matches.
-- `useAppRoute()` gives `path` (`/members/42`, decoded; `/` at the page itself), `search`, `navigate(to, { replace })` and `href(to)`, the address with the site's base, for a copied link. Write every `to` from the app's root: the page's own address is added for you, with its language's prefix and translated route, so the app works wherever the site puts its page and in every language. The rest of an address is the app's, never translated. `<AppLink to="/members">` is the site's own link to an app address, with `aria-current="page"` on the one it names.
-- Add no router of your own: the site's router owns the address, and these give the app its part of it.
-- A page below the app's page keeps its own address: `pages/board/help/` is the site's page at `/board/help`, not a screen.
-- The page a visit lands on is prerendered at the page's own address: the app's `/` screen, its signed-in parts `loading`. The browser then shows the screen its address names.
-- A build notes an app's type on a page that doesn't say `app: true`, where `AppRoutes` shows the composing author a box, and a page that says it with no app on it.
+The first view a host renders is the screen the address names, its signed-in parts `loading`; the browser then draws them for the member.
 
 ## Reading
 
