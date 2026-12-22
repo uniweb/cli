@@ -1,7 +1,8 @@
 /**
  * `uniweb dev` and the engine `uniweb engine setup` made (`src/engine/dev.js`): the compute
  * runner's variables are `uniweb dev`'s own, the two a person once set for an engine run by hand
- * are refused with what to do instead, and a `$devBackend` naming no engine on this machine is said.
+ * are refused with what to do instead, and a `$devBackend` naming no engine on this machine is said,
+ * as is a solution's project that has none.
  */
 
 // ⛔ First: the helper captures output at `console` as it loads.
@@ -54,9 +55,18 @@ test('⭐ a $devBackend naming no engine on this machine is said, with how to gi
   assert.equal(r.requests, 0, 'nothing is asked of the address')
 })
 
+test('⭐ a solution\'s project with no engine is told so, with how to give it one', async () => {
+  const { root, site } = project('name: S\nservices:\n  backend: true\n')
+  writeFileSync(join(site, 'blueprint.yml'), 'signup: open\n')
+  const r = await runVerb(root, () => prepareDevEngine({ sitePath: site, rootDir: root }).then(() => ({ exitCode: 0 })), [])
+  assert.equal(r.exitCode, 0, r.output)
+  assert.match(r.output, /This site asks for an Application Engine, and this project has none on this machine, so what needs one doesn't show\./)
+  assert.match(r.output, /To give this project its engine: uniweb engine setup/)
+})
+
 test('CONTROL — a site with no $devBackend address says nothing about one', async () => {
   const { root, site } = project('name: S\n')
   const r = await runVerb(root, () => prepareDevEngine({ sitePath: site, rootDir: root }).then(() => ({ exitCode: 0 })), [])
   assert.equal(r.exitCode, 0, r.output)
-  assert.doesNotMatch(r.output, /\$devBackend names/)
+  assert.doesNotMatch(r.output, /\$devBackend names|Application Engine/)
 })

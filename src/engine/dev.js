@@ -45,6 +45,7 @@ import { runRelayed } from '../utils/closed-reader.js'
 import { engineFilePath, engineOrgs, engineRunning, findEngineFor, orgHandles, originOf, readEngineFile, readEngineInfo, readEnv, containerOf, containerSystemProblem } from './local.js'
 import { belongsToScope } from '../utils/registry-orgs.js'
 import { bringUp, devBackendAddressOf } from './verbs.js'
+import { isSolutionSite } from './setup.js'
 import { raiseEngineFloor } from './floor.js'
 import { engineStanding } from './check-in.js'
 
@@ -95,6 +96,11 @@ export async function prepareDevEngine({ sitePath, rootDir }) {
     // run by hand, which nothing here serves. The dev server still forwards to it.
     if (address) {
       warn(`$devBackend names ${address}, which is no engine on this machine: the site's backend requests go there, but nothing is registered on it and none of its compute calls are answered.`)
+      console.error('  To give this project its engine: uniweb engine setup')
+    } else if (isSolutionSite(sitePath)) {
+      // One made with `--no-engine`, or whose setup couldn't finish. The site runs, and what needs
+      // its engine draws nothing, which looks like a page that is broken.
+      warn("This site asks for an Application Engine, and this project has none on this machine, so what needs one doesn't show.")
       console.error('  To give this project its engine: uniweb engine setup')
     }
     return { port: null, foundationDir: null, engine: null }
