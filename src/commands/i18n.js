@@ -1699,6 +1699,8 @@ async function runWords(siteRoot, config, args) {
   // check can see.
   const found = all ? every : every.filter((item) => !item.hasBlock)
   const partial = every.length - every.filter((item) => !item.hasBlock).length
+  const leavesOut = (n) =>
+    `${n === 1 ? '1 block leaves' : `${n} blocks leave`} some words out, which may be words the section doesn't draw: uniweb i18n words --all`
 
   if (outputJson && !write) {
     log(JSON.stringify({ languages: config.locales, sections: found }, null, 2))
@@ -1710,7 +1712,7 @@ async function runWords(siteRoot, config, args) {
   }
   if (!found.length) {
     success(`Every section holds a block of its type's words, so they are translated with the page.`)
-    if (partial) log(`${colors.dim}${partial} hold one that leaves some of them out, which may be words they don't draw: uniweb i18n words --all${colors.reset}`)
+    if (partial) log(`${colors.dim}${leavesOut(partial)}${colors.reset}`)
     return
   }
 
@@ -1773,12 +1775,12 @@ async function runWords(siteRoot, config, args) {
     log(`${colors.dim}A block after an item's heading is that item's: move it above the section's first item heading, where the section reads it as its own.${colors.reset}`)
   }
   if (bare) {
-    log(`${colors.dim}uniweb i18n words --write writes its type's words into the ${bare} section${bare === 1 ? '' : 's'} that hold${bare === 1 ? 's' : ''} no block.${colors.reset}`)
+    log(`${colors.dim}uniweb i18n words --write writes the ${bare === 1 ? 'missing block' : `${bare} missing blocks`}, with the words the type declares.${colors.reset}`)
   }
   if (found.length > bare) {
     log(`${colors.dim}A block that leaves words out is its author's choice: add a word to it if the section draws it.${colors.reset}`)
   } else if (partial) {
-    log(`${colors.dim}${partial} more hold a block that leaves some of them out, which may be words they don't draw: uniweb i18n words --all${colors.reset}`)
+    log(`${colors.dim}${leavesOut(partial)}${colors.reset}`)
   }
 }
 
@@ -1790,9 +1792,11 @@ async function noteMissingWords(siteRoot, config) {
   if (!config.locales.length) return
   try {
     const { sectionsMissingWords } = await import('@uniweb/build/i18n')
-    const bare = (await sectionsMissingWords(siteRoot)).filter((item) => !item.hasBlock).length
+    // A type may declare its words in several blocks, one for each screen of an app say, so a section
+    // is counted once however many it lacks.
+    const bare = new Set((await sectionsMissingWords(siteRoot)).filter((item) => !item.hasBlock).map((item) => item.file)).size
     if (bare) {
-      log(`\n${colors.yellow}⚠${colors.reset} ${bare} section${bare === 1 ? ' holds' : 's hold'} none of the words ${bare === 1 ? 'its' : 'their'} type declares, so any ${bare === 1 ? 'it draws' : 'they draw'} show in the foundation's language on every page: uniweb i18n words`)
+      log(`\n${colors.yellow}⚠${colors.reset} ${bare} section${bare === 1 ? ' lacks' : 's lack'} words ${bare === 1 ? 'its' : 'their'} type declares, so any ${bare === 1 ? 'it draws' : 'they draw'} show in the foundation's language on every page: uniweb i18n words`)
     }
   } catch {
     // a foundation that doesn't read is reported by the commands that build it

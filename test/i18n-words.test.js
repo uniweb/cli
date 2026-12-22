@@ -49,7 +49,8 @@ test('lists a section that holds none of its type’s words, and with --all one 
     assert.equal(plain.code, 0, plain.err)
     assert.match(plain.out, /pages\/home\/1-catalog\.md .*Catalog.* no `labels` block: search, empty/)
     assert.doesNotMatch(plain.out, /2-partial/)
-    assert.match(plain.out, /1 more hold a block that leaves some of them out/)
+    assert.match(plain.out, /writes the missing block, with the words the type declares/)
+    assert.match(plain.out, /1 block leaves some words out/)
 
     const all = JSON.parse(run(['i18n', 'words', '--all', '--json', '--target', site]).out)
     assert.deepEqual(all.languages, ['es'])
@@ -57,6 +58,23 @@ test('lists a section that holds none of its type’s words, and with --all one 
       ['pages/home/1-catalog.md', false, ['search', 'empty']],
       ['pages/home/2-partial.md', true, ['empty']],
     ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a type with several blocks of words: the blocks are counted, and the section once', () => {
+  const { root, site } = project()
+  try {
+    writeFileSync(
+      join(root, 'fdn/sections/Catalog/meta.js'),
+      "const words = (text) => ({ title: { type: 'string', default: text } })\nexport default { title: 'Catalog', data: { list: words('All'), detail: words('One'), labels: words('Find') } }\n"
+    )
+    const words = run(['i18n', 'words', '--target', site])
+    assert.equal(words.code, 0, words.err)
+    assert.match(words.out, /writes the 5 missing blocks, with the words the type declares/)
+    const extract = run(['i18n', 'extract', '--target', site])
+    assert.match(extract.out, /2 sections lack words their type declares, so any they draw show in the foundation's language/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
