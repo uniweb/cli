@@ -1460,6 +1460,8 @@ export async function pull(args = [], deps = {}) {
         sectionType,
         // The mounts it may write into, each one the site declares writable (above).
         writableMounts: mounts.writable,
+        // The keys this deployment's page Section takes: `app` is the pull's to remove only where it is one.
+        pageFields: fields?.pageFields ?? null,
         // Where each page was before this pull, read before its identity merged the pulled document's
         // in (`writeItemUuidsFrom`, above): a page the app moved is found where the files keep it.
         priorItems
