@@ -3,7 +3,7 @@
  * on npm, say, for any foundation to use. A foundation offers its section types as it offers a local
  * library's, by passing them on (`add-library-section.test.js`), and nothing is written to the package.
  *
- * ⛔ Measured 2026-12-22, before: `No library named @acme/sections in this workspace`, with the package
+ * ⛔ Measured 2026-12-22, before: `No library named @acme/components in this workspace`, with the package
  * in the foundation's package.json, and the advice was to make a library of that name.
  */
 

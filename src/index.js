@@ -1972,7 +1972,7 @@ ${colors.bright}Examples:${colors.reset}
   uniweb add section Hero --foundation ui              # Target specific foundation
   uniweb add section Banner --library ui               # In the library ui, offered by its foundations
   uniweb add section Banner --library ui --foundation c # Offered by one more foundation
-  uniweb add section Hero --library @acme/sections     # One an installed library has
+  uniweb add section Hero --library @acme/components   # One an installed library has
   uniweb add section Hero --starter                    # Starter content for an existing Hero
   uniweb add section Pricing --starter                 # Scaffold Pricing + content that fills it
   uniweb add section Hero --starter --preset split     # Frontmatter it with the 'split' preset
