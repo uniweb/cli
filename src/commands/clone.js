@@ -36,7 +36,8 @@
  *   uniweb login
  *   uniweb clone <site-uuid> [name|.]    New workspace (or `.` in-place / a site in
  *                                        the current workspace when run inside one)
- *   uniweb clone <uuid> --path sites     Place under sites/ (segregated layout)
+ *   uniweb clone <uuid> --path sites     A parent folder: the site in sites/<name>, or in
+ *                                        sites/ itself with no name
  *   uniweb clone <uuid> --project docs   Co-located docs/site
  *   uniweb clone <uuid> --no-records Pull pages only; skip records
  *   uniweb clone <uuid> --no-git     Do not start a git repository for the new project
