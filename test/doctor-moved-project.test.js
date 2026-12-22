@@ -90,7 +90,8 @@ function foundationWithLibrary(css) {
     'shared/styles.css': '@source "./";\n',
     'shared/components/PlanCard.jsx': 'export default () => <div className="ring-2 tracking-tight" />\n',
     'classic/package.json': JSON.stringify({ name: 'classic', main: './_entry.generated.js', dependencies: { shared: 'file:../shared' } }),
-    'classic/styles.css': css
+    'classic/styles.css': css,
+    'classic/sections/Plans/index.jsx': "export { default } from 'shared/components/PlanCard.jsx'\n"
   })) {
     mkdirSync(join(root, rel, '..'), { recursive: true })
     writeFileSync(join(root, rel), body)
