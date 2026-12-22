@@ -82,7 +82,7 @@ my-project/
 │   ├── pages/                # File-based routing
 │   │   └── home/
 │   │       ├── page.yml      # Page metadata
-│   │       └── 1-welcome.md  # A section
+│   │       └── welcome.md    # A section
 │   ├── site.yml              # Site configuration
 │   ├── theme.yml             # Colors, fonts, appearance
 │   ├── entry.js              # Entry point (~6 lines)
@@ -259,7 +259,7 @@ After creating your project:
 
 ### Your First Content Change
 
-Open a section of the home page (in the starter, `site/pages/home/1-welcome.md`) and edit the headline:
+Open a section of the home page (in the starter, `site/pages/home/welcome.md`) and edit the headline:
 
 ```markdown
 ---
