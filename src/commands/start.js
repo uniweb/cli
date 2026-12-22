@@ -75,6 +75,7 @@ export function startGuide({ cwd = process.cwd(), template = null } = {}) {
     oneNearby: nearby.length === 1,
     template: name,
     starter: name === 'starter',
+    app: name === 'app',
     none: name === 'none',
     paste: name === 'paste',
     // What `create` will say to run, or the project's own (`pmToInstall`).

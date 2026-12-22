@@ -49,7 +49,9 @@ test('outside a project: create from starter, read AGENTS.md, sign in in the bro
   assert.match(guide, /^# Build a website or web app with Uniweb/)
   assert.ok(guide.includes('npx uniweb@latest create <name> --template starter'))
   assert.ok(guide.includes('`--template none`'))
-  // Only those two: a full template is sample content to remove.
+  // Besides those two, only the web app's: any other full template is sample content to remove.
+  assert.ok(flat(guide).includes('When people will sign in to it'))
+  assert.ok(guide.includes('`--template app`'))
   assert.doesNotMatch(guide, /--blank|marketing|template list/)
   assert.match(guide, /AGENTS\.md, at the project's root, is the manual/)
   assert.match(guide, /follow its procedure/)
@@ -107,6 +109,23 @@ test('--template paste says the design has to be taken apart, not only pasted', 
   assert.ok(guide.includes('they can edit in the app only what has left the code'))
   assert.ok(guide.includes('converting-existing.md'))
   assert.ok(!guide.includes('is a working site'))
+})
+
+test('--template app: what to keep and what to replace, and the engine it comes with', () => {
+  const guide = flat(startGuide({ cwd: tmp('uw-start-empty-'), template: 'app' }))
+  assert.ok(guide.includes('create . --template app'))
+  assert.ok(guide.includes('`app` is a small web app that works'))
+  assert.ok(guide.includes('Keep its shape, its sign-in and its forms, and replace its subject'))
+  assert.ok(guide.includes('`src/app/README.md`'))
+  // `create` opens the person's browser for the engine, so the guide says so, and how to put it off.
+  assert.ok(guide.includes('`--no-engine`'))
+  assert.ok(guide.includes('`npx uniweb engine setup`'))
+  assert.ok(!guide.includes('is a working site'))
+  // It has its app, so the guide doesn't say how a site takes one. Any other site's does.
+  const takesOne = 'how a site that has no app yet takes one from the `app` template'
+  assert.ok(!guide.includes(takesOne))
+  assert.ok(flat(startGuide({ cwd: tmp('uw-start-empty-') })).includes(takesOne))
+  assert.ok(flat(startGuide({ cwd: project() })).includes(takesOne))
 })
 
 test('Git: install it if it is missing, and commit as you go, in every variant', () => {

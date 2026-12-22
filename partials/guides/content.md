@@ -222,7 +222,7 @@ site/pages/home/
     └── 2-features.md
 ```
 
-Decimals insert between (`2.5-x.md`). A page directory's number works the same way: `pages/2-about/` orders second and is `/about`, named `about` in `pages:` and `index:`. A number counts only with a dash after it, or as the whole name (`404`): `3d-printing.md` keeps its name. Ignored: `README.md`, `_*.md`, `_*/`.
+The number orders the sections of a page that has several; a page's only section needs none (`text.md`). Decimals insert between (`2.5-x.md`). A page directory's number works the same way: `pages/2-about/` orders second and is `/about`, named `about` in `pages:` and `index:`. A number counts only with a dash after it, or as the whole name (`404`): `3d-printing.md` keeps its name. Ignored: `README.md`, `_*.md`, `_*/`.
 
 ```yaml
 # page.yml

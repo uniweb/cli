@@ -14,9 +14,9 @@ Never hand-write `package.json`, `vite.config.js`, `entry.js`, or `index.html`. 
 
 `@latest` matters: a project starts on the packages and templates of the CLI that creates it, and a bare `npx uniweb` runs a globally installed `uniweb` when there is one, however old.
 
-**Templates.** `--template <name>` gives a working site plus a foundation to study and edit. `--template none` gives the same two packages with no content — right for building a foundation from scratch or porting a design. `--blank` gives an empty workspace and assumes you'll add packages with `uniweb add`; use it only if you already know the framework.
+**Templates.** `--template <name>` gives a working site plus a foundation to study and edit. For a site people sign in to, that is `app`. `--template none` gives the same two packages with no content — right for building a foundation from scratch or porting a design. `--blank` gives an empty workspace and assumes you'll add packages with `uniweb add`; use it only if you already know the framework.
 
-Official templates (`uniweb template list` shows all): `marketing` (tokens, insets, grids, multi-line headings), `docs` (sidebar nav, code highlighting), `blog` (records of `@std/article`, a query, a parametric `[slug]` page), `dynamic` (live API data, loading states), `international` (i18n, records, multi-locale routing), `store` (product grids, e-commerce), `academic` (publications, timeline, math), `extensions` (multi-foundation, runtime loading), `conference` (a worked example of the `backend` service).
+Official templates (`uniweb template list` shows all): `marketing` (tokens, insets, grids, multi-line headings), `docs` (sidebar nav, code highlighting), `blog` (records of `@std/article`, a query, a parametric `[slug]` page), `dynamic` (live API data, loading states), `international` (i18n, records, multi-locale routing), `store` (product grids, e-commerce), `academic` (publications, timeline, math), `extensions` (multi-foundation, runtime loading), `app` (a web app: sign-in, members' and staff's screens on one page's addresses, forms made from the types, code loaded on demand, a blueprint), `conference` (members' features on the public pages themselves).
 
 **npm or pnpm.** Projects include both `pnpm-workspace.yaml` and npm workspaces. Replace `pnpm` with `npm` in any command (`npm run build`, `npm run dev`).
 

@@ -1473,7 +1473,7 @@ async function main() {
       const { readFlagValue } = await import('./utils/args.js')
       const from = readFlagValue(args, '--engine')
       log('')
-      log(`${colors.bright}A solution: giving it its engine on this machine${colors.reset}`)
+      log(`${colors.bright}A web app: giving it its Application Engine on this machine${colors.reset}`)
       const result = await setupEngine({
         siteDir: site.dir,
         projectName: site.projectName,
@@ -1696,21 +1696,22 @@ ${colors.bright}Usage:${colors.reset}
 ${colors.bright}Options:${colors.reset}
   --template <type>  Project template (default: starter)
                      Built-in: starter, none, blank
-                     Official: marketing, docs, … (\`uniweb template list\`)
+                     Official: marketing, app, … (\`uniweb template list\`)
                      Local:    ./path/to/template
                      npm:      @scope/template-name
                      GitHub:   github:user/repo or https://github.com/user/repo
   --blank            Create an empty workspace (grow with \`uniweb add\`)
   --name <name>      Project name (overrides slugified basename when used with \`.\`)
   --no-git           Skip git repository initialization
-  --no-engine        A solution template: no engine yet (\`uniweb engine setup\`
+  --no-engine        A web app's template: no engine yet (\`uniweb engine setup\`
                      gives it one later)
-  --engine <dir>     A solution template: its engine's files from <dir> (a
+  --engine <dir>     A web app's template: its engine's files from <dir> (a
                      compose.yaml), not downloaded with \`uniweb engine get\`
 
-${colors.bright}A solution template${colors.reset} (its site asks for a \`backend\` and has a blueprint.yml)
-  gets its own engine on this machine: Docker runs it, from
-  \`~/.uniweb/engines/<name>/\`, and the site's \`$devBackend\` names it.
+${colors.bright}A web app's template${colors.reset}, such as app (its site asks for a \`backend\` and has a
+  blueprint.yml), gets its own Application Engine on this machine: Docker or
+  Apple's container runs it, from \`~/.uniweb/engines/<name>/\`, and the site's
+  \`$devBackend\` names it.
   \`uniweb dev\` then registers the project's data schemas there, with the
   engine's own key. The CLI stays signed in to Uniweb, where a site is published.
 
@@ -2342,7 +2343,7 @@ in to (Uniweb by default), puts the engine's files in ~/.uniweb/engines/<name>/,
 images, starts it, and names it in the site's $devBackend. The engine keeps what it was
 set up on. The CLI never signs in to it: it stays signed in to Uniweb, where a site is
 published, and refuses \`uniweb login\` to the engine.
-\`uniweb create\` runs it for a solution template. With ${colors.bright}--engine <dir>${colors.reset}, the files come
+\`uniweb create\` runs it for a web app's template, such as app. With ${colors.bright}--engine <dir>${colors.reset}, the files come
 from that folder (a release's compose.yaml, guide and images) instead of being downloaded.
 
 ${colors.bright}update${colors.reset} moves the project's engine to the release its backend offers, checking first that

@@ -99,6 +99,23 @@ terminal, and starts the project's git repository.
 {{#if starter}}
 `starter` has one generic section type and two short pages: a working example of each
 convention, to replace as you build. `--template none` is the same project without them.
+
+When people will sign in to it (members, each person's own data, roles, a store), create
+it from `app` instead: `--template app` is a small web app that works, public pages
+included. `create` then also gives the project a backend on this computer, its
+Application Engine, which needs Docker or Apple's `container`, and the person in their
+browser to sign in to Uniweb. Add `--no-engine` to show them the site first;
+`npx uniweb engine setup` gives it the engine when you get to signing in.
+{{else if app}}
+`app` is a small web app that works: a public site, the app its members sign in to, and
+the staff's side of it. Keep its shape, its sign-in and its forms, and replace its subject,
+its words and all its sample content with what they asked for. `src/app/README.md` is the
+map of its code, and https://uniweb.io/docs/web-apps/the-app-template.md walks through it.
+
+`create` also gives the project a backend on this computer, its Application Engine, which
+needs Docker or Apple's `container`, and the person in their browser to sign in to Uniweb.
+Add `--no-engine` to show them the site first; `npx uniweb engine setup` gives it the
+engine when you get to signing in.
 {{else if none}}
 `none` is a project with no section types or pages: you build them all.
 {{else if paste}}
@@ -156,8 +173,9 @@ npx uniweb guide backend
 
 It shows how the site turns on its Application Engine (`services.backend` in `site.yml`,
 with `blueprint.yml` beside it), how components read and write through `@uniweb/sdk`, and
-how to run the whole app on this computer, with an engine of its own, before anything is published.
-`starter` is the start for a web app too; you add the engine to it.
+how to run the whole app on this computer, with an engine of its own, before anything is
+published.{{#unless app}} It also says how a site that has no app yet takes one from the
+`app` template.{{/unless}}
 {{#if project}}
 
 ## Check what changed

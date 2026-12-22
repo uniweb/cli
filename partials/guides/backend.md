@@ -1,10 +1,13 @@
 # Backend: when the site is also a web app
 
-On-demand guide (`uniweb guide backend`); AGENTS.md is assumed read. For a site that is also a web app. Its own Application Engine, the `backend` service, gives it accounts, per-visitor data, the records its members create and edit, roles and a store, and components reach it through `@uniweb/sdk`, the SDK. Ask `isBackendEnabled()` before drawing anything that needs it, so the same foundation also serves a site without an engine. A web app starts from `starter`, as any site does.
+On-demand guide (`uniweb guide backend`); AGENTS.md is assumed read. For a site that is also a web app. Its own Application Engine, the `backend` service, gives it accounts, per-visitor data, the records its members create and edit, roles and a store, and components reach it through `@uniweb/sdk`, the SDK. Ask `isBackendEnabled()` before drawing anything that needs it, so the same foundation also serves a site without an engine. A new web app starts from the `app` template.
 
 ```bash
-npm install @uniweb/sdk      # in the FOUNDATION, beside @uniweb/kit
+npx uniweb@latest create <name> --template app   # a web app that works, engine included: replace its subject, keep its shape
+npm install @uniweb/sdk                          # in a FOUNDATION you already have, beside @uniweb/kit
 ```
+
+`app` is a workshop's site whose members send in repairs and whose staff answer them; `src/app/README.md` maps its code. **To give a site you have an app**, take that one: `npx uniweb add project workshop --from app` puts it beside yours. From `workshop/src/`, copy `app/`, `sections/MembersArea/`, `schemas/` and the `components/` files they use into your foundation; from `workshop/site/`, `blueprint.yml` beside your `site.yml`; then delete `workshop/`. Add a page for the app (`subroutes: true`), a link to it in your header, which also passes the links the engine mails on to it (as the template's `Header` does), and `backend: true` under `services:`. Then `npx uniweb engine setup`.
 
 **Two places hold a site's data, and they share nothing.** *The engine*, which this guide means by the backend, is the site's own: its members, the entries they and the site's staff create, its store. *Where the site is published*, the backend you are logged in to, keeps the site's content: its pages and its `records/` files. A `records/` file never reaches the engine, whatever its type and whatever `uniweb publish` reports: `@uniweb/sdk` never lists it, no member can edit it, and the store can't sell it. Anything the engine works with is an entry created through `@uniweb/sdk` (Writing, below) or by the owner.
 
@@ -16,29 +19,40 @@ import { useSession, SignedIn, SignedOut } from '@uniweb/sdk'
 if (!isBackendEnabled()) return <StaticVersion />   // synchronous
 ```
 
-When the site has no backend, draw nothing — not a disabled control, not "sign-in unavailable". Render the version that never needed one.
+When the site has no backend, draw nothing — not a disabled control, not "sign-in unavailable". Render the version that never needed one. The app's own page is the exception, since nothing else is on it: show its title and text, and a line, in words the page can change, that signing in isn't open.
 
 ## The app: one section type, on its page's addresses
 
 A site's signed-in part is one app: a section type that is a React application, on a page the site chooses that owns the path below it (`subroutes: true`; foundation guide, *A page's own addresses*). On a board at `/board`, `/board/members/42` is the app's `/members/42`. Its params configure it, its content gives its name and its words, and its screens are its states. Nobody composes its parts, so a screen is never a section type or a page of its own.
 
 ```jsx
+// sections/Board/index.jsx: what an author places. It reads what they wrote and hands it on as ordinary props.
+import { lazy, Suspense } from 'react'
+const App = lazy(() => import('../../app/App.jsx').catch(() => ({ default: DidntArrive })))
+
+export default function Board({ content }) {
+  return <Suspense fallback={<Waiting />}><App title={content.title} words={content.data.words} /></Suspense>
+}
+```
+
+```jsx
+// app/App.jsx: the application, in plain components that know nothing of sections.
 import { Subroutes } from '@uniweb/kit'
 import { SignedIn, SignedOut } from '@uniweb/sdk'
 
-export default function Board({ content }) {
+export default function App({ title, words }) {
   return (
     <>
-      <SignedOut><SignInForm words={content} /></SignedOut>
+      <SignedOut><SignInForm title={title} words={words} /></SignedOut>
       <SignedIn>
-        <Subroutes routes={{ '/': <Overview />, '/members': Members, '/members/:id': <Member words={content} /> }} />
+        <Subroutes routes={{ '/': <Overview />, '/members': Members, '/members/:id': <Member words={words} /> }} />
       </SignedIn>
     </>
   )
 }
 ```
 
-The first view a host renders is the screen the address names, its signed-in parts `loading`; the browser then draws them for the member.
+Loaded on demand (foundation guide, *Packaging*), the app is out of your public pages: the browser fetches it when someone opens its page. Split again only where the people split, as between members and staff. The first view a host renders is the fallback, so what a search engine should read stays in the section type or on another page.
 
 ## Reading
 
@@ -295,7 +309,7 @@ Nested items in one create: give an item `uuid: uuidv7()` and a later item names
 
 ## The engine on your machine
 
-A solution template (its site asks for `backend` and has a `blueprint.yml`) gets its own Application Engine at `uniweb create`: Apple's `container` (macOS 26+) or Docker runs it from `~/.uniweb/engines/<name>/`, and `site.yml` names it, `$devBackend: { backend: …/api, records: …/{locale} }`. `uniweb engine setup` does the same for a project that already exists. **Read `uniweb engine guide` before you build on it**: the engine's own guide, printed from the engine running here, says what its members are, how a setting changes, and what exists only once live. The person signs in to Uniweb in their browser; relay the link and wait. The engine's licence is theirs to accept, never yours: when setup stops on it, show them `uniweb engine licence`, and with their yes run `uniweb engine licence --accept <version>`, then `uniweb engine setup` again. Setup also gets the engine's check-in from Uniweb: the engine checks in at each start and about once a day, and works offline until its lease ends. Its organizations are the person's on Uniweb, their handle and each org they belong to (one they join later is founded at the next check-in; `uniweb engine status` lists them), so a foundation's types register under the names they will have live, `@acme/…`, and one scoped to an org the person isn't in can't register until they join it on Uniweb and the engine checks in again (`uniweb engine stop`, then `start`); renaming the engine's handle in its files only hides that until publish. While it can't serve (a licence to accept, a lease that ended), it serves nothing, and `uniweb dev`, `uniweb engine start` and `uniweb engine status` say why and what to do. `uniweb dev` registers nothing on it until it serves. A newer engine release is said as a notice and changes nothing until `uniweb engine update` moves the engine to it. That keeps its data when the release opens it, and otherwise asks, or takes `--yes`, before wiping it.
+A web app's template, such as `app` (its site asks for `backend` and has a `blueprint.yml`), gets its own Application Engine at `uniweb create`: Apple's `container` (macOS 26+) or Docker runs it from `~/.uniweb/engines/<name>/`, and `site.yml` names it, `$devBackend: { backend: …/api, records: …/{locale} }`. `uniweb engine setup` does the same for a project that already exists. **Read `uniweb engine guide` before you build on it**: the engine's own guide, printed from the engine running here, says what its members are, how a setting changes, and what exists only once live. The person signs in to Uniweb in their browser; relay the link and wait. The engine's licence is theirs to accept, never yours: when setup stops on it, show them `uniweb engine licence`, and with their yes run `uniweb engine licence --accept <version>`, then `uniweb engine setup` again. Setup also gets the engine's check-in from Uniweb: the engine checks in at each start and about once a day, and works offline until its lease ends. Its organizations are the person's on Uniweb, their handle and each org they belong to (one they join later is founded at the next check-in; `uniweb engine status` lists them), so a foundation's types register under the names they will have live, `@acme/…`, and one scoped to an org the person isn't in can't register until they join it on Uniweb and the engine checks in again (`uniweb engine stop`, then `start`); renaming the engine's handle in its files only hides that until publish. While it can't serve (a licence to accept, a lease that ended), it serves nothing, and `uniweb dev`, `uniweb engine start` and `uniweb engine status` say why and what to do. `uniweb dev` registers nothing on it until it serves. A newer engine release is said as a notice and changes nothing until `uniweb engine update` moves the engine to it. That keeps its data when the release opens it, and otherwise asks, or takes `--yes`, before wiping it.
 
 `uniweb dev` then starts the engine if it's stopped and registers the foundation's data schemas on it with the engine's own key, again whenever `src/schemas` changes (`uniweb engine register` does that on its own). Each registration raises `uniweb.engine` in the foundation's `package.json` to the engine's release, such as `"1.5"`, and never lowers it: leave it, since `uniweb publish` sends it and a live engine older than that refuses the foundation rather than run it. After the first registration it sends `blueprint.yml` once. While a line names a type, mapping or compute file none of the foundations declares yet, which the engine would leave out for good, it waits and says which lines. It sends the blueprint once they do: a section type that reads `@uniweb/catalog`, for instance, registers again when its `meta.js` is saved. A script that seeds test data talks to the engine as a page does, at `/_api` on `uniweb dev`'s address (`uniweb dev --status`), since what the engine answers, an upload's address among it, is a path on the site's origin; test accounts sign up and confirm from the mail the engine keeps, and `uniweb engine guide` says where. The page talks to the engine through the dev server, so cookies behave as in production, and queries are answered from `records/` and the engine's public entries together. The engine calls the foundation's compute functions from your working copy, so an edited function answers its next call. A setting changed after the blueprint was taken changes in the engine's Solution Owner Console (`uniweb engine status` prints where it is, and the owner's sign-in link). `uniweb engine reset --yes` wipes the engine and starts it over, so the next `uniweb dev` registers the data schemas and sends the blueprint again. Run it when the engine refuses a type change its entries can't take (it upgrades a type in place, adding to it), and before going live: the live engine starts from `blueprint.yml` and the types, never from the local one's data. The CLI never signs in to the engine, and `uniweb login` refuses it: registering data schemas there is a registration, not a publish. The CLI stays signed in to Uniweb, and going live is `uniweb publish`, as for any site.
 
