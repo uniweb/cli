@@ -428,13 +428,14 @@ async function passOnInstalled({ rootDir, lib, name, plans, files, log, fail }) 
   const notes = []
   let install = false
   for (const { p, dir } of copies) {
+    // The files first: the check of the library's classes speaks only of one the foundation imports.
+    if (p.state === 'new') await writePassOn(p, files, needed)
     const spec = specFor(p.foundationDir, lib)
     const { dependency, stylesheet, notes: left } = await wireFoundation({ foundationDir: p.foundationDir, libraryDir: dir, libraryName: lib.name, spec })
     const done = [dependency && `its dependency, ${spec}`, stylesheet && 'the import of its stylesheet'].filter(Boolean)
     if (done.length) wired.push(`${p.f.name} (${done.join(', and ')})`)
     if (dependency) install = true
     for (const n of left) notes.push(`${p.f.name}: ${n}`)
-    if (p.state === 'new') await writePassOn(p, files, needed)
   }
 
   sayOffered({ plans, lib, name, needed, log })
