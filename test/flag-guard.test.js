@@ -13,7 +13,8 @@ import { checkFlags, VERB_FLAGS } from '../src/utils/flag-guard.js'
 import {
   findUnknownFlags,
   didYouMean,
-  readOrgFlag
+  readOrgFlag,
+  positionalsOf
 } from '../src/utils/args.js'
 
 // ─── the hazard this exists for ───────────────────────────────────────────────
@@ -231,4 +232,19 @@ test('a distant typo gets NO suggestion, and that is deliberate', () => {
 test('a near miss of a newly-inherited flag is still suggested', () => {
   // `--org` reaches pull through the owner resolver, so `--orgz` resolves to it.
   assert.equal(checkFlags('pull', ['--orgz']).suggestion, '--org')
+})
+
+test("⭐ a flag's value is never an argument: positionalsOf skips the token a valued flag takes", () => {
+  const valued = ['--org', '--path']
+  assert.deepEqual(positionalsOf(['SITE-1', '--org', '@acme'], valued), ['SITE-1'])
+  assert.deepEqual(positionalsOf(['SITE-1', '--org', '@acme', 'name'], valued), ['SITE-1', 'name'])
+  // `--flag=value` is one token, a flag.
+  assert.deepEqual(positionalsOf(['--org=@acme', 'SITE-1'], valued), ['SITE-1'])
+  // A valued flag with no value takes nothing: last, or another flag after it.
+  assert.deepEqual(positionalsOf(['SITE-1', '--org'], valued), ['SITE-1'])
+  assert.deepEqual(positionalsOf(['--path', '--org', '@acme', 'SITE-1'], valued), ['SITE-1'])
+  // A flag that takes no value takes nothing after it.
+  assert.deepEqual(positionalsOf(['--no-git', 'SITE-1'], valued), ['SITE-1'])
+  // A lone `-` is a value, and a bare `--` ends the flags.
+  assert.deepEqual(positionalsOf(['-', '--', '--org', 'x'], valued), ['-', '--org', 'x'])
 })

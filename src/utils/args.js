@@ -68,6 +68,37 @@ export function findUnknownFlags(args, known) {
   return out
 }
 
+/**
+ * The arguments that are not flags, in order. A flag that takes a value takes the token after it,
+ * unless it is the last token or another flag follows it, so that value is never read as an
+ * argument: `clone <uuid> --org @acme` has one argument, the uuid. `--flag=value` is one token, a
+ * flag. A lone `-` is a value (stdin), and a bare `--` ends the flags: every token after it is an
+ * argument.
+ *
+ * @param {string[]} args
+ * @param {Iterable<string>} valued - the flags, with dashes, that take a value
+ * @returns {string[]}
+ */
+export function positionalsOf(args, valued = []) {
+  const takes = new Set(valued)
+  const out = []
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (a === '--') {
+      out.push(...args.slice(i + 1))
+      break
+    }
+    if (takes.has(a)) {
+      const next = args[i + 1]
+      if (next !== undefined && !next.startsWith('-')) i++
+      continue
+    }
+    if (a.startsWith('-') && a !== '-') continue
+    out.push(a)
+  }
+  return out
+}
+
 /** Levenshtein distance, small and iterative — used only for a suggestion. */
 function editDistance(a, b) {
   const prev = Array.from({ length: b.length + 1 }, (_, i) => i)

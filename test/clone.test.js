@@ -246,6 +246,63 @@ test('clone forwards the workspace it was told to work in to the delegated pull'
   }
 })
 
+test("⭐ a flag's value is never the project's name: `clone <uuid> --org @acme` names it from the site", async () => {
+  const dir = tmpCwd()
+  let pulledArgs = null
+  try {
+    const res = await clone(['SITE-1', '--org', '@acme'], {
+      getToken: async () => 'tok',
+      skipInstall: true,
+      runPull: async (_siteDir, _pm, extra) => {
+        pulledArgs = extra
+      },
+      cwd: dir,
+      fetch: async () => uwxRes(siteDoc())
+    })
+    // Until 2026-12-22 `@acme` was read as the name, and the clone stopped: "Invalid project name".
+    assert.equal(res.exitCode, 0)
+    assert.ok(existsSync(join(dir, 'my-site', 'site', 'site.yml')), 'the project is named from the site')
+    assert.deepEqual(pulledArgs, ['--force', '--org', '@acme'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('⭐ inside a workspace, `clone <uuid> --project docs` places the site at docs/site', async () => {
+  const dir = tmpCwd()
+  try {
+    writeFileSync(join(dir, 'pnpm-workspace.yaml'), "packages:\n  - 'site'\n")
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'ws', private: true }))
+    const res = await clone(['SITE-1', '--project', 'docs', '--no-git'], {
+      ...noSpawn,
+      cwd: dir,
+      fetch: async () => uwxRes(siteDoc())
+    })
+    // Until 2026-12-22 `docs` was read as a name beside `--project` too, which placement refuses.
+    assert.equal(res.exitCode, 0)
+    assert.ok(existsSync(join(dir, 'docs', 'site', 'site.yml')), 'the site is at docs/site')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('CONTROL — a name beside `--project` is still refused: it names a second folder', async () => {
+  const dir = tmpCwd()
+  try {
+    writeFileSync(join(dir, 'pnpm-workspace.yaml'), "packages:\n  - 'site'\n")
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'ws', private: true }))
+    const res = await clone(['SITE-1', 'other', '--project', 'docs', '--no-git'], {
+      ...noSpawn,
+      cwd: dir,
+      fetch: async () => uwxRes(siteDoc())
+    })
+    assert.equal(res.exitCode, 1)
+    assert.equal(existsSync(join(dir, 'docs')), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('⭐ a clone outside git starts its history at a sync point — the site as the backend has it', async () => {
   const dir = tmpCwd()
   const prior = { global: process.env.GIT_CONFIG_GLOBAL, nosys: process.env.GIT_CONFIG_NOSYSTEM, server: process.env.UNIWEB_SERVER }

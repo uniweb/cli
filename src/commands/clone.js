@@ -65,6 +65,7 @@ import { isNonInteractive, getCliPrefix } from '../utils/interactive.js'
 import { extractFoundationRef } from '../utils/site-content-refs.js'
 import { readUwxDocuments } from '../utils/uwx-read.js'
 import { checkFlags } from '../utils/flag-guard.js'
+import { positionalsOf } from '../utils/args.js'
 import { repoOf, writeSyncPoint, SYNC_TRAILER, SITE_TRAILER } from '../utils/sync-point.js'
 
 const colors = {
@@ -82,6 +83,9 @@ const success = (m) => log(`${colors.green}✓${colors.reset} ${m}`)
 const error = (m) => console.error(`${colors.red}✗${colors.reset} ${m}`)
 const info = (m) => log(`${colors.blue}→${colors.reset} ${m}`)
 const note = (m) => log(`  ${colors.dim}${m}${colors.reset}`)
+
+// The flags whose value is the token after them, so that value is never the uuid or the name.
+const VALUED = ['--path', '--project', '--org']
 
 function flagValue(args, name) {
   const eq = args.find((a) => a.startsWith(`${name}=`))
@@ -249,7 +253,7 @@ export async function clone(args = [], deps = {}) {
     error(badFlag.message)
     return { exitCode: 2 }
   }
-  const positionals = args.filter((a) => !a.startsWith('-'))
+  const positionals = positionalsOf(args, VALUED)
   const siteUuid = positionals[0]
   const target = positionals[1] || null // [name|.]
 
