@@ -271,9 +271,9 @@ async function runFoundationBuild(projectDir) {
  * double-build under `buildWorkspace()`.
  *
  * Freshness: a built artifact (`dist/entry.js` or the legacy `dist/foundation.js`)
- * exists, and nothing its build reads is newer: the foundation's sources and
- * those of every library it bundles (`newerInput`, `utils/foundation-freshness.js`,
- * the rule `register` follows too). It is judged in the foundation's turn
+ * exists, and nothing its build reads has changed since: the foundation's sources,
+ * those of every library it bundles, and the packages installed for it (`newerInput`,
+ * `utils/foundation-freshness.js`, the rule `register` follows too). It is judged in the foundation's turn
  * (`oneBuildAtATime`): while someone else is building it, `dist/` is half
  * written, and once they are done there is nothing left to build.
  *
@@ -306,9 +306,11 @@ async function bringUpToDate(foundationDir, label) {
 
   if (newer) {
     info(
-      newer.library
-        ? `${newer.library}, a library it bundles, changed — rebuilding ${basename(foundationDir)}`
-        : `Local ${label} sources changed — rebuilding ${basename(foundationDir)}`
+      newer.installed
+        ? `The installed packages changed — rebuilding ${basename(foundationDir)}`
+        : newer.library
+          ? `${newer.library}, a library it bundles, changed — rebuilding ${basename(foundationDir)}`
+          : `Local ${label} sources changed — rebuilding ${basename(foundationDir)}`
     )
     log('')
     await runFoundationBuild(foundationDir)

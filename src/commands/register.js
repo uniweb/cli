@@ -8,8 +8,8 @@
  * (`backend/foundation-bring-along.js`).
  *
  * If the foundation's `dist/` is missing or stale — no build, a version bump
- * since it, a source file or a library's newer than it, no SSR bundle (`foundationNeedsBuild`)
- * — `register` builds it first. Preview paths (`--dry-run`, `-o`) never write to
+ * since it, a source file or a library's newer than it, other packages installed since, no SSR
+ * bundle (`foundationNeedsBuild`) — `register` builds it first. Preview paths (`--dry-run`, `-o`) never write to
  * `dist/`; they require a pre-built foundation.
  *
  * Run from a foundation, or from a schemas-only package — a package holding a
@@ -792,8 +792,8 @@ export async function deriveScopeFromLogin(client, args, { quiet = false } = {})
  *     NEW one (we'd otherwise submit a schema whose version disagrees with the
  *     code we deliver).
  *   - STALE SOURCE: a file its build reads is newer than `dist/entry.js`: its own,
- *     or one of a library it bundles (`newerInput`, the rule `uniweb build`
- *     follows too).
+ *     or one of a library it bundles; or an install has changed the packages it is
+ *     built with (`newerInput`, the rule `uniweb build` follows too).
  *
  * ⛔ **The source signal was missing until 2026-08-16, and its absence shipped the
  * PREVIOUS bundle silently.** Edit a component's rendered output, re-run
@@ -881,9 +881,11 @@ export function foundationNeedsBuild(targetDir) {
     if (newer)
       return {
         needs: true,
-        reason: newer.library
-          ? `${newer.library}, a library it bundles, changed since dist/entry.js was built`
-          : 'a source changed since dist/entry.js was built'
+        reason: newer.installed
+          ? 'the installed packages changed since dist/entry.js was built'
+          : newer.library
+            ? `${newer.library}, a library it bundles, changed since dist/entry.js was built`
+            : 'a source changed since dist/entry.js was built'
       }
   } catch {
     // Can't compare — leave the other signals to decide rather than forcing a

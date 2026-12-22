@@ -13,6 +13,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import {
   mkdtempSync,
   mkdirSync,
@@ -325,5 +326,30 @@ test("a file of a library it bundles, newer than dist/entry.js → needs build, 
   } finally {
     rmSync(dir, { recursive: true, force: true })
     rmSync(lib, { recursive: true, force: true })
+  }
+})
+
+/**
+ * So is what is installed for it. ⛔ Until 2026-12-22 `register` uploaded the bundle made before an
+ * update of kit that moved the lockfile alone, and said nothing needed building.
+ */
+test('an install that changed something since dist/entry.js was built → needs build', () => {
+  const { dir, entry } = makeWithSource()
+  try {
+    setMtime(entry, BASE + 5)
+    const record = join(dir, 'node_modules', '.package-lock.json')
+    mkdirSync(join(dir, 'node_modules'), { recursive: true })
+    writeFileSync(record, 'kit 1.8.8')
+    const sha256 = createHash('sha256').update('kit 1.8.8').digest('hex')
+    writeFileSync(join(dir, 'dist', 'meta', 'installed.json'), JSON.stringify({ record: 'node_modules/.package-lock.json', sha256 }))
+    setMtime(entry, Date.now() / 1000 + 5)
+    assert.deepEqual(foundationNeedsBuild(dir), { needs: false }) // CONTROL: what it was built with
+    writeFileSync(record, 'kit 1.8.9')
+    assert.deepEqual(foundationNeedsBuild(dir), {
+      needs: true,
+      reason: 'the installed packages changed since dist/entry.js was built'
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

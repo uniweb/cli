@@ -14,6 +14,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readdirSync, realpathSync, renameSync, writeFileSync, rmSync, symlinkSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -196,6 +197,28 @@ test('CONTROL: an installed package is not a source, whatever its time', () => {
     touch(join(kit, 'src', 'index.js'))
     assert.equal(fresh(dir), true)
     rmSync(join(dirname(dir), `${dir.split('/').pop()}-store`), { recursive: true, force: true })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+/**
+ * What is installed is what a build bundles too: kit, a library from npm. The build keeps the digest of
+ * the package manager's record of the install (`installedChanged`, `@uniweb/build`). ⛔ Until 2026-12-22
+ * an update that moved the lockfile alone left the foundation counted current: `uniweb build`
+ * prerendered pages with the old kit's markup beside JavaScript with the new one's.
+ */
+test('⭐ an install that changed something since makes it stale, whatever any time says', () => {
+  const dir = pkg('./_entry.generated.js', {
+    'main.js': '',
+    'node_modules/.package-lock.json': 'kit 1.8.8',
+    'dist/meta/installed.json': JSON.stringify({ record: 'node_modules/.package-lock.json', sha256: createHash('sha256').update('kit 1.8.8').digest('hex') })
+  })
+  try {
+    assert.equal(fresh(dir), true) // CONTROL: what it was built with
+    writeFileSync(join(dir, 'node_modules/.package-lock.json'), 'kit 1.8.9')
+    age(dir, OLD)
+    assert.deepEqual(newerInput(dir, BUILT), { file: null, library: null, installed: true })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

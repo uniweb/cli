@@ -89,6 +89,21 @@ test('computeFoundationDigest changes when uploaded code changes', () => {
   }
 })
 
+/**
+ * A build keeps what was installed for it in `dist/meta/installed.json` (`@uniweb/build`). It names a path
+ * and a package manager's own record, which differ from one machine to the next.
+ */
+test('what a build keeps of the install is neither uploaded nor part of the fingerprint', () => {
+  const dir = makeDist()
+  try {
+    const before = [collectDistFiles(dir).map((f) => f.path), computeFoundationDigest(dir)]
+    writeFileSync(join(dir, 'meta', 'installed.json'), '{"record":"../node_modules/.package-lock.json","sha256":"ab"}\n')
+    assert.deepEqual([collectDistFiles(dir).map((f) => f.path), computeFoundationDigest(dir)], before)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('computeFoundationDigest changes when meta/schema.json changes (schema is part of the fingerprint)', () => {
   const dir = makeDist()
   try {

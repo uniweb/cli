@@ -8,7 +8,10 @@
  *     (`package.json`, a `vite.config.*`, a legacy `foundation.js` or `meta.js`, and `public/`,
  *     which Vite copies into `dist/`);
  *   - every library it bundles: any local package it depends on (`librariesOf`, `@uniweb/build`),
- *     wherever it is linked from.
+ *     wherever it is linked from;
+ *   - what is installed for it: kit, a library from npm. No time says when one of those moved, so
+ *     the build keeps a digest of the package manager's own record, and that is compared
+ *     (`installedChanged`, `@uniweb/build`).
  * Dot-folders, `node_modules`, and what a foundation's build writes into one (`dist/`, the
  * generated entry) are never sources. A library that is not a foundation keeps its `dist/`, which
  * may be what the foundation imports.
@@ -30,7 +33,13 @@
 
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import * as builds from '@uniweb/build'
 import { classifyPackage, librariesOf, resolveFoundationSrcPath } from '@uniweb/build'
+
+// ⛔ AN OLDER `@uniweb/build` DOESN'T EXPORT THIS, and this CLI is its peer, so a project can run it over
+// one. A named import would stop `build`, `export`, `register` and `publish` there. It is read off the
+// namespace instead: a build that old kept no digest, so there is nothing to compare.
+const { installedChanged = () => false } = builds
 
 // What at a foundation's root shapes its build, when its sources are in `src/`.
 const ROOT_FILES = ['package.json', 'vite.config.js', 'vite.config.mjs', 'vite.config.cjs', 'vite.config.ts', 'vite.config.mts', 'foundation.js', 'meta.js']
@@ -75,11 +84,12 @@ function newerUnder(dir, builtAt, { skipOutput }) {
 
 /**
  * The first file a foundation's build reads that is newer than `builtAt`, and the library it is
- * in; null when every one is as old as the build or older.
+ * in; or that an install has changed what it is built with. Null when neither is so.
  *
  * @param {string} foundationDir
  * @param {number} builtAt - the built entry's mtime, epoch ms
- * @returns {{ file: string, library: string|null }|null}
+ * @returns {{ file: string|null, library: string|null, installed?: true }|null} `installed`, with no
+ *   file, when what differs is what is installed
  */
 export function newerInput(foundationDir, builtAt) {
   for (const f of ROOT_FILES) {
@@ -104,5 +114,6 @@ export function newerInput(foundationDir, builtAt) {
     const file = newerUnder(dir, builtAt, { skipOutput: classifyPackage(dir) === 'foundation' })
     if (file) return { file, library: name }
   }
+  if (installedChanged(foundationDir, join(foundationDir, 'dist'))) return { file: null, library: null, installed: true }
   return null
 }
