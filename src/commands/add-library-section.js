@@ -25,15 +25,22 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import prompts from 'prompts'
-import { classifyPackage, exportedFile, installedPackagesOf, librariesOf, resolveFoundationSrcPath } from '@uniweb/build'
+import * as builds from '@uniweb/build'
+import { classifyPackage, librariesOf, resolveFoundationSrcPath } from '@uniweb/build'
 import { discoverFoundations } from '../utils/discover.js'
 import { registerWorkspacePackage } from '../utils/config.js'
 import { workspacePackages } from '../utils/workspace-packages.js'
 import { writeJsonPreservingStyleAsync } from '../utils/json-file.js'
 import { addDependencyCmd, installCmd, pmToInstall } from '../utils/pm.js'
 import { getCliPrefix, isNonInteractive } from '../utils/interactive.js'
+import { installedVersion } from '../utils/stale-export.js'
 import { bareSectionFile, passOnFiles, passOnSpecifier, writeSection } from '../utils/section-files.js'
 import { wireFoundation } from './add-library.js'
+
+// Read off the namespace, since a named import would stop every `uniweb add` over an older
+// `@uniweb/build`, which has neither. Over one, only local libraries are found, and a package from npm
+// is answered with the update it needs.
+const { exportedFile, installedPackagesOf = () => [] } = builds
 
 const colors = {
   reset: '\x1b[0m',
@@ -204,6 +211,13 @@ export async function addLibrarySection(rootDir, opts) {
   if (!lib) {
     const holders = [...foundations.map((f) => [`${f.name}'s`, join(rootDir, f.path)]), [`the workspace's`, rootDir]]
     const [holder] = holders.find(([, dir]) => declaredSpec(dir, ref) !== null) ?? []
+    if (holder && !builds.installedPackagesOf) {
+      const have = installedVersion('@uniweb/build')
+      fail(
+        `Passing on a section type of ${colors.bright}${ref}${colors.reset}, a package from npm, needs a newer @uniweb/build than the one installed${have ? ` (${have})` : ''}.`,
+        `Bring the project's framework packages to the versions this CLI goes with: npx uniweb@latest update --yes`
+      )
+    }
     if (holder) {
       fail(`${colors.bright}${ref}${colors.reset} is in ${holder} package.json, and is not installed yet.`, `Install it, then run this again: ${installCmd(pmToInstall(rootDir))}`)
     }

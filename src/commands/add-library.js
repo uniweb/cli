@@ -31,7 +31,8 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import prompts from 'prompts'
-import { checkRegistrationScope, classifyPackage, installedPackagesOf, libraryLine as buildLibraryLine, readFoundationName, resolveFoundationSrcPath, splitFoundationName, unreadLibraries } from '@uniweb/build'
+import * as builds from '@uniweb/build'
+import { checkRegistrationScope, classifyPackage, libraryLine as buildLibraryLine, readFoundationName, resolveFoundationSrcPath, splitFoundationName, unreadLibraries } from '@uniweb/build'
 import { resolvePlacement, LIBRARY_KIND } from '../utils/placement.js'
 import { registerWorkspacePackage } from '../utils/config.js'
 import { discoverFoundations } from '../utils/discover.js'
@@ -41,6 +42,9 @@ import { writeJsonPreservingStyleAsync } from '../utils/json-file.js'
 import { addDependencyCmd, installCmd, pmToInstall } from '../utils/pm.js'
 import { getCliPrefix, isNonInteractive } from '../utils/interactive.js'
 import { getVersionsForTemplates } from '../versions.js'
+
+// Off the namespace: `add-library-section.js` says why.
+const { installedPackagesOf = () => [] } = builds
 
 const colors = {
   reset: '\x1b[0m',
