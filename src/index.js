@@ -1921,7 +1921,8 @@ ${colors.bright}Section Options:${colors.reset}
   --library <name>   Put the section type in this library (its folder or package
                      name), and have each foundation offer it with two lines
                      that pass it on. With it, --foundation <a,b> names those
-                     foundations (default: the ones that depend on the library)
+                     foundations (default: the ones that depend on the library).
+                     One installed from npm offers the types it has
   --in <folder>      add version: the folder under pages/ holding the docs (. for all of pages/)
   --label <text>     add version: what a version switcher calls it
   --keep-in-search   add version: leave it open to search engines
@@ -1970,6 +1971,7 @@ ${colors.bright}Examples:${colors.reset}
   uniweb add section Hero --foundation ui              # Target specific foundation
   uniweb add section Banner --library ui               # In the library ui, offered by its foundations
   uniweb add section Banner --library ui --foundation c # Offered by one more foundation
+  uniweb add section Hero --library @acme/sections     # One an installed library has
   uniweb add section Hero --starter                    # Starter content for an existing Hero
   uniweb add section Pricing --starter                 # Scaffold Pricing + content that fills it
   uniweb add section Hero --starter --preset split     # Frontmatter it with the 'split' preset

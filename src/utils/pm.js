@@ -201,6 +201,19 @@ export function installAfterEditCmd(pm) {
 }
 
 /**
+ * The command that adds a dependency to one package of a workspace, run at the workspace's root.
+ * @param {'pnpm' | 'yarn' | 'npm'} pm
+ * @param {string} pkg - the package's name
+ * @param {string} dependency
+ * @returns {string}
+ */
+export function addDependencyCmd(pm, pkg, dependency) {
+  if (pm === 'pnpm') return `pnpm --filter ${pkg} add ${dependency}`
+  if (pm === 'yarn') return `yarn workspace ${pkg} add ${dependency}`
+  return `npm install ${dependency} -w ${pkg}`
+}
+
+/**
  * Generate a run-script command.
  * @param {'pnpm' | 'npm'} pm
  * @param {string} script - Script name

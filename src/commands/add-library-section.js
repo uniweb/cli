@@ -13,20 +13,26 @@
  * depend on the library is wired to it first, as `add library` wires one. With no `--foundation`, the
  * type goes to every foundation that depends on the library. When a foundation named has a type of
  * that name of its own, nothing is written.
+ *
+ * ⭐ A library may be INSTALLED FROM A RELEASE instead: published on npm, for any foundation to use. The
+ * package manager installs it, in a foundation as any dependency, and this passes its types on the same
+ * way and has the foundation's stylesheet read its classes. Nothing is ever written to the package, so
+ * a type it doesn't have is refused, with those it has. ⛔ Until 2026-12-22 only a folder or a package
+ * of the workspace was found, and one installed was answered with how to make a library of its name.
  */
 
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import prompts from 'prompts'
-import { classifyPackage, librariesOf, resolveFoundationSrcPath } from '@uniweb/build'
+import { classifyPackage, exportedFile, installedPackagesOf, librariesOf, resolveFoundationSrcPath } from '@uniweb/build'
 import { discoverFoundations } from '../utils/discover.js'
 import { registerWorkspacePackage } from '../utils/config.js'
 import { workspacePackages } from '../utils/workspace-packages.js'
 import { writeJsonPreservingStyleAsync } from '../utils/json-file.js'
-import { installCmd, pmToInstall } from '../utils/pm.js'
+import { addDependencyCmd, installCmd, pmToInstall } from '../utils/pm.js'
 import { getCliPrefix, isNonInteractive } from '../utils/interactive.js'
-import { passOnFiles, passOnSpecifier, writeSection } from '../utils/section-files.js'
+import { bareSectionFile, passOnFiles, passOnSpecifier, writeSection } from '../utils/section-files.js'
 import { wireFoundation } from './add-library.js'
 
 const colors = {
@@ -92,31 +98,86 @@ export function withSectionsExport(exports) {
   return map
 }
 
-/** The library `ref` names: a folder, from the workspace's root, or a package's name. */
+/** What a package's package.json depends on `name` by, or null. */
+function declaredSpec(dir, name) {
+  const pkg = readPackage(dir)
+  return pkg?.dependencies?.[name] ?? pkg?.devDependencies?.[name] ?? pkg?.optionalDependencies?.[name] ?? null
+}
+
+/**
+ * The library `ref` names: a folder, from the workspace's root, or a package's name; last, a package
+ * of that name a foundation has installed, or the workspace's root has.
+ *
+ * @returns {{ name: string, dir: string, installed?: boolean, spec?: string, from?: string }|null} an
+ *   installed one with what it is depended on by, and the folder of the package that does
+ */
 function findLibrary(rootDir, ref, foundations) {
   const folder = real(resolve(rootDir, ref))
   if (folder && existsSync(join(folder, 'package.json'))) {
-    return { dir: folder, name: readPackage(folder)?.name || basename(folder) }
+    const name = readPackage(folder)?.name || basename(folder)
+    if (!relative(real(rootDir) ?? rootDir, folder).split(sep).includes('node_modules')) return { dir: folder, name }
+    // An installed copy, named by its path: that package, never a folder to write in.
+    ref = name
   }
   for (const rel of workspacePackages(rootDir)) {
     const dir = resolve(rootDir, rel)
     if (readPackage(dir)?.name === ref) return { dir: real(dir) ?? dir, name: ref }
   }
-  for (const f of foundations) {
-    const lib = librariesOf(join(rootDir, f.path)).find((l) => l.name === ref)
+  const dirs = foundations.map((f) => join(rootDir, f.path))
+  for (const dir of dirs) {
+    const lib = librariesOf(dir).find((l) => l.name === ref)
     if (lib) return { dir: lib.dir, name: lib.name }
+  }
+  for (const dir of [...dirs, rootDir]) {
+    const pkg = installedPackagesOf(dir).find((p) => p.name === ref && p.from === real(dir))
+    if (pkg) return { name: ref, dir: pkg.dir, installed: true, spec: declaredSpec(dir, ref), from: pkg.from }
   }
   return null
 }
 
 /** Whether a foundation depends on the library itself, not through another library. */
-function dependsOn(foundationDir, libraryDir) {
+function dependsOn(foundationDir, lib) {
+  if (lib.installed) return declaredSpec(foundationDir, lib.name) !== null
   const from = real(foundationDir)
-  return librariesOf(foundationDir).some((l) => l.dir === libraryDir && l.from === from)
+  return librariesOf(foundationDir).some((l) => l.dir === lib.dir && l.from === from)
 }
 
+/** The installed library's folder for one foundation: its own copy, maybe another version, else the one found. */
+function copyFor(foundationDir, lib) {
+  const from = real(foundationDir)
+  return installedPackagesOf(foundationDir).find((p) => p.name === lib.name && p.from === from)?.dir ?? lib.dir
+}
+
+/** What a foundation newly given an installed library depends on it by: a path is from the package that names it. */
+function specFor(foundationDir, lib) {
+  const path = /^file:(.+)$/.exec(lib.spec)?.[1]
+  return path && !isAbsolute(path) ? `file:${posix(relative(real(foundationDir), resolve(lib.from, path)))}` : lib.spec
+}
+
+/** An installed library's file of a section type, where its `exports` say it is, or null. */
+function sectionFile(dir, name, file) {
+  const path = exportedFile(dir, `./sections/${name}/${file}`)
+  return path && existsSync(path) ? path : null
+}
+
+/** The section types an installed library has: the folders, where its `exports` put them, that hold one. */
+function sectionTypesOf(dir) {
+  const example = exportedFile(dir, './sections/Example/index.jsx')
+  if (!example) return []
+  let entries
+  try {
+    entries = readdirSync(dirname(dirname(example)), { withFileTypes: true })
+  } catch {
+    return []
+  }
+  return entries.filter((e) => e.isDirectory() && sectionFile(dir, e.name, 'index.jsx')).map((e) => e.name).sort()
+}
+
+/** A name a package on npm can have, so not a path. */
+const isPackageName = (ref) => /^(?:@[\w.-]+\/)?[\w-][\w.-]*$/.test(ref)
+
 /**
- * Add a section type to a library, and pass it on to foundations.
+ * Add a section type to a library, and pass it on to foundations; or pass on one an installed library has.
  *
  * @param {string} rootDir - the workspace's root
  * @param {{ name: string, library: string, foundation?: string|null, starter?: boolean, json?: boolean }} opts
@@ -141,26 +202,37 @@ export async function addLibrarySection(rootDir, opts) {
 
   const lib = findLibrary(rootDir, ref, foundations)
   if (!lib) {
-    fail(
-      `No library named ${colors.bright}${ref}${colors.reset} in this workspace, by folder or by name.`,
+    const holders = [...foundations.map((f) => [`${f.name}'s`, join(rootDir, f.path)]), [`the workspace's`, rootDir]]
+    const [holder] = holders.find(([, dir]) => declaredSpec(dir, ref) !== null) ?? []
+    if (holder) {
+      fail(`${colors.bright}${ref}${colors.reset} is in ${holder} package.json, and is not installed yet.`, `Install it, then run this again: ${installCmd(pmToInstall(rootDir))}`)
+    }
+    const make = [
       `Make one, and wire the foundations that offer it:`,
       `  ${prefix} add library libraries/${basename(ref)} --foundation ${foundations
         .slice(0, 2)
         .map((f) => f.name)
         .join(',')}`
-    )
+    ]
+    const install = isPackageName(ref)
+      ? [`Or, for one published on npm, install it in a foundation that offers it, then run this again:`, `  ${addDependencyCmd(pmToInstall(rootDir), foundations[0].name, ref)}`]
+      : []
+    fail(`No library named ${colors.bright}${ref}${colors.reset} in this workspace, by folder or by name${install.length ? ', nor installed' : ''}.`, ...make, ...install)
   }
+  const { installed = false } = lib
   const libRel = posix(relative(rootDir, lib.dir)) || '.'
-  const fromLibrary = relative(lib.dir, rootDir)
-  if (fromLibrary === '' || (!fromLibrary.startsWith('..') && !isAbsolute(fromLibrary))) {
-    fail(`A library is a package of the workspace, never the workspace's own folder or one that holds it: ${libRel}/`)
-  }
-  const kind = classifyPackage(lib.dir)
-  if (kind) {
-    fail(
-      `${libRel}/ is a ${kind}, not a library.`,
-      kind === 'foundation' ? `To add ${name} to it: ${prefix} add section ${name} --foundation ${lib.name}` : ''
-    )
+  if (!installed) {
+    const fromLibrary = relative(lib.dir, rootDir)
+    if (fromLibrary === '' || (!fromLibrary.startsWith('..') && !isAbsolute(fromLibrary))) {
+      fail(`A library is a package of the workspace, never the workspace's own folder or one that holds it: ${libRel}/`)
+    }
+    const kind = classifyPackage(lib.dir)
+    if (kind) {
+      fail(
+        `${libRel}/ is a ${kind}, not a library.`,
+        kind === 'foundation' ? `To add ${name} to it: ${prefix} add section ${name} --foundation ${lib.name}` : ''
+      )
+    }
   }
 
   // The foundations to offer it: those named, else those that depend on the library, else the
@@ -177,7 +249,7 @@ export async function addLibrarySection(rootDir, opts) {
     }
     targets = wanted.map((n) => foundations.find((f) => f.name === n))
   } else {
-    targets = foundations.filter((f) => dependsOn(join(rootDir, f.path), lib.dir))
+    targets = foundations.filter((f) => dependsOn(join(rootDir, f.path), lib))
     if (!targets.length && foundations.length === 1) targets = foundations
     if (!targets.length) {
       if (isNonInteractive(process.argv)) {
@@ -206,29 +278,33 @@ export async function addLibrarySection(rootDir, opts) {
 
   // Each foundation's folder for the type, and whether it passes the library's on already. One that
   // has a type of that name of its own stops the command before anything is written.
-  const files = passOnFiles(lib.name, name)
+  const files = passOnFiles(lib.name, name, { installed })
   const plans = targets.map((f) => {
     const foundationDir = join(rootDir, f.path)
     const sectionDir = join(resolveFoundationSrcPath(foundationDir), 'sections', name)
-    let state = 'new'
-    if (existsSync(sectionDir)) {
+    const bare = bareSectionFile(sectionDir)
+    let state = bare ? 'own' : 'new'
+    if (!bare && existsSync(sectionDir)) {
       const index = join(sectionDir, 'index.jsx')
       const spec = passOnSpecifier(lib.name, name, 'index.jsx')
       const text = existsSync(index) ? readFileSync(index, 'utf8') : ''
       state = text.includes(`'${spec}'`) || text.includes(`"${spec}"`) ? 'already' : 'own'
     }
-    return { f, foundationDir, sectionDir, state }
+    return { f, foundationDir, sectionDir, state, at: bare ? posix(relative(rootDir, bare)) : `${posix(relative(rootDir, sectionDir))}/` }
   })
   const own = plans.filter((p) => p.state === 'own')
   if (own.length) {
     const others = plans.filter((p) => p.state !== 'own').map((p) => p.f.name)
+    const rename = installed ? 'Rename yours' : 'Rename one of them'
     fail(
-      `${own.map((p) => `${p.f.name} has a section type ${name} of its own, at ${posix(relative(rootDir, p.sectionDir))}/`).join('; ')}. Nothing was written.`,
+      `${own.map((p) => `${p.f.name} has a section type ${name} of its own, at ${p.at}`).join('; ')}. Nothing was written.`,
       others.length
-        ? `Rename one of them, or offer ${lib.name}'s in the others alone: --foundation ${others.join(',')}`
-        : `Rename one of them, or move that one into ${lib.name} (uniweb guide foundation § Libraries).`
+        ? `${rename}, or offer ${lib.name}'s in the others alone: --foundation ${others.join(',')}`
+        : `${rename}${installed ? ` to offer ${lib.name}'s too.` : `, or move that one into ${lib.name} (uniweb guide foundation § Libraries).`}`
     )
   }
+
+  if (installed) return passOnInstalled({ rootDir, lib, name, plans, files, log, fail })
 
   // The type in the library: made, or taken as it is there.
   const sectionDir = join(lib.dir, 'sections', name)
@@ -261,18 +337,14 @@ export async function addLibrarySection(rootDir, opts) {
   const wired = []
   const notes = []
   for (const p of plans) {
-    const { changed, notes: left } = await wireFoundation({ foundationDir: p.foundationDir, libraryDir: lib.dir, libraryName: lib.name })
-    if (changed) wired.push(p.f.name)
+    const { dependency, stylesheet, notes: left } = await wireFoundation({ foundationDir: p.foundationDir, libraryDir: lib.dir, libraryName: lib.name })
+    if (dependency || stylesheet) wired.push(p.f.name)
     for (const n of left) notes.push(`${p.f.name}: ${n}`)
-    if (p.state === 'already') continue
-    await mkdir(p.sectionDir, { recursive: true })
-    for (const file of needed) await writeFile(join(p.sectionDir, file), files[file])
+    if (p.state === 'new') await writePassOn(p, files, needed)
   }
   // Listed in the workspace, as `add library` lists one, so the package manager links it.
   if (wired.length) await registerWorkspacePackage(rootDir, libRel)
 
-  const passed = plans.filter((p) => p.state === 'new').map((p) => p.f.name)
-  const already = plans.filter((p) => p.state === 'already').map((p) => p.f.name)
   const { green, dim, bright, cyan, yellow, reset } = colors
   if (created) {
     log(`${green}✓${reset} Created section '${name}' in the library ${bright}${lib.name}${reset}, at ${where}`)
@@ -281,13 +353,7 @@ export async function addLibrarySection(rootDir, opts) {
   } else {
     log(`${lib.name} holds ${name} already, at ${where}`)
   }
-  if (passed.length) {
-    log(
-      `${green}✓${reset} Offered by ${passed.join(', ')}: ` +
-        `${passed.length === 1 ? 'its' : "each one's"} sections/${name}/ passes on ${lib.name}'s ${needed.join(' and ')}`
-    )
-  }
-  if (already.length) log(`  ${dim}${already.join(', ')}: ${already.length === 1 ? 'passes' : 'pass'} on ${lib.name}'s ${name} already${reset}`)
+  sayOffered({ plans, lib, name, needed, log })
   if (wired.length) log(`  ${dim}Wired to ${lib.name}: ${wired.join(', ')} (a file: dependency, and the import of its stylesheet)${reset}`)
   if (exportsAdded) log(`  ${dim}${libRel}/package.json exports ./sections/* now, so a foundation can import the section's files${reset}`)
   for (const n of notes) log(`  ${yellow}⚠ ${n}${reset}`)
@@ -299,4 +365,73 @@ export async function addLibrarySection(rootDir, opts) {
   if (wired.length) log(`Next: ${cyan}${installCmd(pmToInstall(rootDir))}${reset}`)
   log(`Before editing it: ${cyan}${prefix} guide foundation${reset}`)
   return { sectionDir, starterResult }
+}
+
+/** The files a foundation passes a library's section type on with. */
+async function writePassOn(plan, files, needed) {
+  await mkdir(plan.sectionDir, { recursive: true })
+  for (const file of needed) await writeFile(join(plan.sectionDir, file), files[file])
+}
+
+/** Which foundations offer the type now, and which did already. */
+function sayOffered({ plans, lib, name, needed, log }) {
+  const { green, dim, reset } = colors
+  const passed = plans.filter((p) => p.state === 'new').map((p) => p.f.name)
+  const already = plans.filter((p) => p.state === 'already').map((p) => p.f.name)
+  if (passed.length) {
+    log(
+      `${green}✓${reset} Offered by ${passed.join(', ')}: ` +
+        `${passed.length === 1 ? 'its' : "each one's"} sections/${name}/ passes on ${lib.name}'s ${needed.join(' and ')}`
+    )
+  }
+  if (already.length) log(`  ${dim}${already.join(', ')}: ${already.length === 1 ? 'passes' : 'pass'} on ${lib.name}'s ${name} already${reset}`)
+}
+
+/**
+ * Pass on a section type of a library installed from a release: each foundation's two files, its
+ * dependency on the library where it has none, and the import of the library's stylesheet. The package's
+ * own files are never written, so a type one of the foundations' copies doesn't have stops it.
+ *
+ * @returns {Promise<{ sectionDir: string, starterResult: null }>} the package's folder for the type
+ */
+async function passOnInstalled({ rootDir, lib, name, plans, files, log, fail }) {
+  const { dim, cyan, yellow, reset } = colors
+  const prefix = getCliPrefix()
+  const copies = plans.map((p) => ({ p, dir: copyFor(p.foundationDir, lib) }))
+  const without = copies.filter(({ dir }) => !sectionFile(dir, name, 'index.jsx'))
+  if (without.length) {
+    const types = sectionTypesOf(without[0].dir)
+    fail(
+      `${without.map(({ p, dir }) => `${p.f.name}'s ${lib.name} ${readPackage(dir)?.version ?? ''}`.trim()).join(' and ')} ${without.length === 1 ? 'has' : 'have'} no section type ${name}. Nothing was written.`,
+      types.length ? `It has: ${types.join(', ')}` : '',
+      `To write a ${name} of your own: ${prefix} add section ${name} --foundation ${without[0].p.f.name}`
+    )
+  }
+  const hasMeta = copies.every(({ dir }) => sectionFile(dir, name, 'meta.js'))
+  const needed = hasMeta ? ['index.jsx', 'meta.js'] : ['index.jsx']
+
+  const wired = []
+  const notes = []
+  let install = false
+  for (const { p, dir } of copies) {
+    const spec = specFor(p.foundationDir, lib)
+    const { dependency, stylesheet, notes: left } = await wireFoundation({ foundationDir: p.foundationDir, libraryDir: dir, libraryName: lib.name, spec })
+    const done = [dependency && `its dependency, ${spec}`, stylesheet && 'the import of its stylesheet'].filter(Boolean)
+    if (done.length) wired.push(`${p.f.name} (${done.join(', and ')})`)
+    if (dependency) install = true
+    for (const n of left) notes.push(`${p.f.name}: ${n}`)
+    if (p.state === 'new') await writePassOn(p, files, needed)
+  }
+
+  sayOffered({ plans, lib, name, needed, log })
+  if (wired.length) log(`  ${dim}Wired to ${lib.name}: ${wired.join('; ')}${reset}`)
+  for (const n of notes) log(`  ${yellow}⚠ ${n}${reset}`)
+  if (!hasMeta) log(`  ${yellow}⚠ ${lib.name}'s ${name} has no meta.js, so each foundation offers it with none: write one in its sections/${name}/ to give it a title and settings${reset}`)
+  log('')
+  log(`${dim}Authors pick ${name} from each foundation that offers it. It stays as the installed version has it until you update ${lib.name}.${reset}`)
+  log(`${dim}To offer it differently in one of them, give that one its own meta.js: its index.jsx stays ${lib.name}'s.${reset}`)
+  log('')
+  if (install) log(`Next: ${cyan}${installCmd(pmToInstall(rootDir))}${reset}`)
+  log(`More about libraries: ${cyan}${prefix} guide foundation${reset}`)
+  return { sectionDir: dirname(sectionFile(copies[0].dir, name, 'index.jsx')), starterResult: null }
 }

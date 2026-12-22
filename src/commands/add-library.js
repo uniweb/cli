@@ -31,14 +31,14 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import prompts from 'prompts'
-import { checkRegistrationScope, classifyPackage, libraryLine as buildLibraryLine, readFoundationName, resolveFoundationSrcPath, splitFoundationName } from '@uniweb/build'
+import { checkRegistrationScope, classifyPackage, installedPackagesOf, libraryLine as buildLibraryLine, readFoundationName, resolveFoundationSrcPath, splitFoundationName, unreadLibraries } from '@uniweb/build'
 import { resolvePlacement, LIBRARY_KIND } from '../utils/placement.js'
 import { registerWorkspacePackage } from '../utils/config.js'
 import { discoverFoundations } from '../utils/discover.js'
 import { validatePackageName } from '../utils/names.js'
 import { workspacePackages } from '../utils/workspace-packages.js'
 import { writeJsonPreservingStyleAsync } from '../utils/json-file.js'
-import { installCmd, pmToInstall } from '../utils/pm.js'
+import { addDependencyCmd, installCmd, pmToInstall } from '../utils/pm.js'
 import { getCliPrefix, isNonInteractive } from '../utils/interactive.js'
 import { getVersionsForTemplates } from '../versions.js'
 
@@ -239,43 +239,56 @@ async function sharedScope(rootDir, foundations) {
  * Wire one foundation to the library: its dependency, and its stylesheet's line for the library's
  * classes. Each step is skipped when it is done already, so wiring twice changes nothing.
  *
- * @returns {Promise<{ changed: boolean, notes: string[] }>} whether a file changed, and what was left
- *   as it was, and why
+ * @param {{ foundationDir: string, libraryDir: string, libraryName: string, spec?: string|null }} o -
+ *   `spec` for a library installed from a release: what to depend on it by, where the foundation
+ *   doesn't yet. A version it has already is its own to choose.
+ * @returns {Promise<{ dependency: boolean, stylesheet: boolean, notes: string[] }>} which files
+ *   changed, and what was left as it was, and why
  */
-export async function wireFoundation({ foundationDir, libraryDir, libraryName }) {
+export async function wireFoundation({ foundationDir, libraryDir, libraryName, spec = null }) {
   const notes = []
-  let changed = false
+  let dependency = false
   const pkgPath = join(foundationDir, 'package.json')
   const src = await readFile(pkgPath, 'utf8')
   const pkg = JSON.parse(src)
-  const spec = `file:${posix(relative(foundationDir, libraryDir))}`
+  const wanted = spec ?? `file:${posix(relative(foundationDir, libraryDir))}`
   const has = pkg.dependencies?.[libraryName] ?? pkg.devDependencies?.[libraryName]
-  if (has && has !== spec) {
-    notes.push(`its package.json depends on ${libraryName} as "${has}" already, so that was left as it is`)
-  } else if (!has) {
-    const deps = { ...(pkg.dependencies || {}), [libraryName]: spec }
+  if (!has) {
+    const deps = { ...(pkg.dependencies || {}), [libraryName]: wanted }
     pkg.dependencies = Object.fromEntries(Object.entries(deps).sort(([a], [b]) => a.localeCompare(b)))
     await writeJsonPreservingStyleAsync(pkgPath, pkg, src)
-    changed = true
+    dependency = true
+  } else if (has !== wanted && !spec) {
+    notes.push(`its package.json depends on ${libraryName} as "${has}" already, so that was left as it is`)
   }
 
   const stylesDir = resolveFoundationSrcPath(foundationDir)
   const stylesPath = join(stylesDir, 'styles.css')
-  if (!existsSync(stylesPath)) {
-    notes.push(`it has no styles.css, so nothing reads the library's classes: add ${libraryLine({ libraryDir, libraryName, stylesDir })} to its stylesheet`)
-    return { changed, notes }
-  }
-  const css = await readFile(stylesPath, 'utf8')
-  if (!USES_TAILWIND.test(css)) {
+  const line = libraryLine({ libraryDir, libraryName, stylesDir })
+  const css = existsSync(stylesPath) ? await readFile(stylesPath, 'utf8') : null
+  if (css !== null && !USES_TAILWIND.test(css)) {
     notes.push('its styles.css does not import Tailwind, so it reads no classes from the library')
-    return { changed, notes }
+    return { dependency, stylesheet: false, notes }
   }
-  const wired = withLibraryLine(css, libraryLine({ libraryDir, libraryName, stylesDir }))
-  if (wired !== null) {
-    await writeFile(stylesPath, wired)
-    changed = true
+  // An installed library is read by its own stylesheet or not at all: where the package manager put its
+  // folder is no path to write in a foundation's.
+  if (spec && !line.startsWith('@import')) {
+    if (!css?.includes(libraryName)) {
+      notes.push(`${libraryName} has no styles.css that reads its own files, so nothing was added to this foundation's: if it writes Tailwind classes, name its folder in node_modules with a @source`)
+    }
+    return { dependency, stylesheet: false, notes }
   }
-  return { changed, notes }
+  if (css === null) {
+    notes.push(`it has no styles.css, so nothing reads the library's classes: add ${line} to its stylesheet`)
+    return { dependency, stylesheet: false, notes }
+  }
+  // A foundation may read an installed library in a way of its own, a part of it say: the build's check
+  // says whether it does, once the package is there to ask about.
+  const named = ({ name }) => name === libraryName
+  const readAlready = spec && installedPackagesOf(foundationDir).some(named) && !unreadLibraries(stylesPath, foundationDir).some(named)
+  const wired = readAlready ? null : withLibraryLine(css, line)
+  if (wired !== null) await writeFile(stylesPath, wired)
+  return { dependency, stylesheet: wired !== null, notes }
 }
 
 /**
@@ -302,7 +315,9 @@ export async function addLibrary(rootDir, projectName, opts) {
     fail(
       `A library is named for its folder, as a foundation is: name the folder, not a scoped package.`,
       `  ${prefix} add library ${name.split('/').pop()}`,
-      `To give its package a scoped name, change "name" in its package.json, and the import that names it.`
+      `To give its package a scoped name, change "name" in its package.json, and the import that names it.`,
+      `One published on npm is installed instead: ${addDependencyCmd(pmToInstall(rootDir), '<foundation>', name)}`,
+      `Then a foundation offers its section types with ${prefix} add section <Name> --library ${name}`
     )
   }
 
@@ -409,8 +424,8 @@ export async function addLibrary(rootDir, projectName, opts) {
   const already = []
   const notes = []
   for (const f of wire) {
-    const { changed, notes: left } = await wireFoundation({ foundationDir: join(rootDir, f.path), libraryDir, libraryName })
-    ;(changed ? wired : already).push(f.name)
+    const { dependency, stylesheet, notes: left } = await wireFoundation({ foundationDir: join(rootDir, f.path), libraryDir, libraryName })
+    ;(dependency || stylesheet ? wired : already).push(f.name)
     for (const n of left) notes.push(`${f.name}: ${n}`)
   }
 

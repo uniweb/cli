@@ -45,7 +45,7 @@ import { generateStarter, reportStarter } from './starter.js'
 import { addLibrary } from './add-library.js'
 import { sourceOfFrom, copyProject, takenFoundationNames } from './add-project-copy.js'
 import { addLibrarySection } from './add-library-section.js'
-import { writeSection } from '../utils/section-files.js'
+import { bareSectionFile, writeSection } from '../utils/section-files.js'
 import {
   validatePackageName,
   getExistingPackageNames,
@@ -1495,6 +1495,12 @@ async function addSection(rootDir, opts) {
       `Section '${name}' already exists at ${foundation.path}/${relSectionPath}/`
     )
     log(`  ${colors.dim}--starter generates starter content for it without touching the files.${colors.reset}`)
+    process.exit(1)
+  }
+
+  const bare = bareSectionFile(sectionDir)
+  if (bare) {
+    error(`Section '${name}' already exists at ${foundation.path}/${relative(foundationDir, bare)}`)
     process.exit(1)
   }
 

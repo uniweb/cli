@@ -3,9 +3,20 @@
  * foundation's `sections/` or a library's, and the lines a foundation passes a library's type on with.
  */
 
+import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { declarationFor, generateStarter } from '../commands/starter.js'
+
+/**
+ * The file that is a foundation's section type on its own, `sections/Hero.jsx`, or null. ⛔ A folder of
+ * that name made beside it stops the foundation's build: two of one name.
+ *
+ * @param {string} sectionDir - the folder the type would have, `sections/Hero`
+ */
+export function bareSectionFile(sectionDir) {
+  return ['.jsx', '.tsx', '.js', '.ts'].map((ext) => `${sectionDir}${ext}`).find((file) => existsSync(file)) ?? null
+}
 
 /** A new section type's component, which reads a title, paragraphs and links. */
 export function sectionComponent(name) {
@@ -83,12 +94,16 @@ export function passOnSpecifier(libraryName, name, file) {
  * library's file of that name. A foundation that offers the type differently keeps its own
  * `meta.js` and passes on `index.jsx` alone.
  *
+ * @param {string} libraryName
+ * @param {string} name
+ * @param {{ installed?: boolean }} [options] - whether the library is an installed copy, which nobody edits
  * @returns {{ 'index.jsx': string, 'meta.js': string }}
  */
-export function passOnFiles(libraryName, name) {
+export function passOnFiles(libraryName, name, { installed = false } = {}) {
+  const change = installed ? 'to change it here, write a component of its own instead' : `edit it there, in sections/${name}/`
   return {
     'index.jsx':
-      `// The library ${libraryName}'s ${name}, offered by this foundation as it is: edit it there, in sections/${name}/.\n` +
+      `// The library ${libraryName}'s ${name}, offered by this foundation as it is: ${change}.\n` +
       `export { default } from '${passOnSpecifier(libraryName, name, 'index.jsx')}'\n`,
     'meta.js':
       `// Its title, params and presets are ${libraryName}'s too. To offer it differently here, write this foundation's own instead.\n` +

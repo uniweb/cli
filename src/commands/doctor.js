@@ -991,8 +991,11 @@ export async function checkUnreadLibraries({ foundationName, srcDir, foundationD
   const named = unread.map(({ name }) => name).join(', ')
   issues.push({ id, type: 'warn', foundation: foundationName, message: `${foundationName} bundles ${named}, whose classes its styles.css does not read` })
   warn(`[${id}] ${foundationName} bundles ${named}, whose classes its styles.css does not read, so they are missing from its CSS and from its sites'`)
-  log(`    Add to styles.css:`)
-  for (const { line } of unread) log(`      ${line}`)
+  // A library another library depends on is read from that one's stylesheet (`to`).
+  for (const to of [...new Set(unread.map((u) => u.to ?? null))].sort((a, b) => Number(!!a) - Number(!!b))) {
+    log(`    Add to ${to ? `${to}'s ` : ''}styles.css:`)
+    for (const { line } of unread.filter((u) => (u.to ?? null) === to)) log(`      ${line}`)
+  }
 }
 
 /**
