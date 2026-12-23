@@ -18,6 +18,7 @@ import {
 } from '../templates/processor.js'
 import { getVersionsForTemplates, getCliVersion } from '../versions.js'
 import { writeJsonPreservingStyleAsync } from './json-file.js'
+import { raiseFloorTo } from '../engine/floor.js'
 import { generateAgentsContent } from './agents-stamp.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -460,6 +461,26 @@ function resolveDependencyVersion(rawValue) {
   } catch {
     return rawValue
   }
+}
+
+/**
+ * Put what a template's `template.json` says of a package into the package.json scaffolded for it:
+ * the dependencies it adds, by the package's name or else its type, and, for a foundation, the oldest
+ * Application Engine release the template's code works with (`engine`, `"1.12"`).
+ *
+ * ⭐ THE FLOOR IS THE TEMPLATE'S TO STATE. `uniweb dev` raises it to the engine it registers on, which
+ * says only what the code was run against: a template that needs a newer engine than the developer's
+ * was given 1.5 as its floor, on 2026-12-22, by the engine that had just refused its blueprint. With
+ * the template's own floor the engine refuses the registration, naming both releases.
+ *
+ * @param {string} packageDir
+ * @param {object} metadata - the template's, as `validateTemplate` returns it
+ * @param {{ type: string, name?: string }} pkg
+ */
+export async function applyTemplateMetadata(packageDir, metadata, { type, name }) {
+  const deps = metadata.dependencies?.[name] || metadata.dependencies?.[type]
+  if (deps) await mergeTemplateDependencies(join(packageDir, 'package.json'), deps)
+  if (type === 'foundation' && metadata.engine) raiseFloorTo(packageDir, metadata.engine)
 }
 
 /**

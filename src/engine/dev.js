@@ -46,7 +46,7 @@ import { engineFilePath, engineOrgs, engineRunning, findEngineFor, orgHandles, o
 import { belongsToScope } from '../utils/registry-orgs.js'
 import { bringUp, devBackendAddressOf } from './verbs.js'
 import { isSolutionSite } from './setup.js'
-import { raiseEngineFloor } from './floor.js'
+import { floorAboveEngine, raiseEngineFloor } from './floor.js'
 import { engineStanding } from './check-in.js'
 
 const CLI = fileURLToPath(new URL('../index.js', import.meta.url))
@@ -246,6 +246,26 @@ export function scopeRefusalLines({ name, scope, held }) {
 }
 
 /**
+ * What a project says when its foundation's floor is above the engine's release: a template made for a
+ * newer engine, or a teammate's engine that moved first and raised the floor. ⛔ Never a reset, which
+ * loses the engine's data and leaves its release as it was.
+ *
+ * @param {{ floor: string, version: string, refused: boolean, notice: string|null }} p - `refused`: the
+ *   engine just refused the registration, its own words above; else its types were registered before
+ *   the floor rose. `notice`: the newer release offered, as `engineStanding` says it
+ * @returns {string[]} the headline first
+ */
+export function engineBehindLines({ floor, version, refused, notice }) {
+  return [
+    refused
+      ? `This project needs Application Engine ${floor} or newer, and its engine is release ${version}, which refused its data schemas (above).`
+      : `This project was last tested on Application Engine ${floor}, and its engine is release ${version}, so what it uses of the newer one doesn't work here.`,
+    ...(refused ? ["Until the engine moves, the site is served, and what its members add and read doesn't work."] : []),
+    notice ?? 'No newer release is offered yet. `uniweb dev` says when one is.',
+  ]
+}
+
+/**
  * Register the foundation's data schemas on the engine when they changed since it last did, with
  * the engine's own key (`engineProcessEnv`).
  *
@@ -259,9 +279,19 @@ export async function registerTypes({ foundationDir, dir, info }) {
   if (raised) {
     note(`The foundation's engine floor is now ${raised.floor}${raised.from ? `, up from ${raised.from}` : ''}: package.json's \`uniweb.engine\`, the engine release it was tested against.`)
   }
+  const floor = floorAboveEngine(foundationDir, info)
+  const sayBehind = (refused) => {
+    const { notice } = engineStanding(info, basename(dir))
+    const [headline, ...more] = engineBehindLines({ floor, version: info.version, refused, notice })
+    warn(headline)
+    for (const line of more) console.error(`  ${line}`)
+  }
   const digest = typesDigest(foundationDir)
   const held = readRegistered(dir)
-  if (held[foundationDir] === digest) return 'current'
+  if (held[foundationDir] === digest) {
+    if (floor) sayBehind(false)
+    return 'current'
+  }
   const token = readEngineFile(dir, info, 'cli_token')
   if (!token) {
     warn(`The engine in ${dir} holds no key for the CLI, so the project's data schemas are not registered on it. Start it over: uniweb engine reset --yes`)
@@ -273,6 +303,11 @@ export async function registerTypes({ foundationDir, dir, info }) {
   if (code === 0) {
     writeRegistered(dir, { ...held, [foundationDir]: digest })
     return 'registered'
+  }
+  // A floor above the engine's release is why, whatever else would be refused next.
+  if (floor) {
+    sayBehind(true)
+    return 'refused'
   }
   // A refusal for an organization the engine doesn't hold says so in the engine's terms: what it
   // holds, and what changes that. Read after the refusal, to explain it, never to gate one.
@@ -384,8 +419,28 @@ export async function sendBlueprint({ siteDir, foundationDir, extensionDirs = []
     note('The engine has already taken a blueprint. To take blueprint.yml again: `uniweb engine reset --yes`.')
     return 'held'
   }
-  warn(`The engine did not take blueprint.yml: ${answer?.detail || answer?.title || `HTTP ${res.status}`}`)
+  const [headline, ...more] = blueprintRefusalLines(answer?.detail || answer?.title || `HTTP ${res.status}`, info.version)
+  warn(headline)
+  for (const line of more) console.error(`  ${line}`)
   return 'failed'
+}
+
+/**
+ * What a blueprint the engine refused says: the engine's reason, what the project is without one, and
+ * that the engine may be older than the line it names. The docs describe the newest engine, and the
+ * reason reads as a mistake in the file: on 2026-12-22 the `app` template's `staff: admin` met "a level
+ * is `read` or `edit`" from engine 1.5.2, which came out before a team could have `admin`.
+ *
+ * @param {string} reason
+ * @param {string} [version] - the engine's release
+ * @returns {string[]} the headline first
+ */
+export function blueprintRefusalLines(reason, version) {
+  return [
+    `The engine did not take blueprint.yml: ${reason}`,
+    'Until it does, every type stays closed to members: they can sign in, and add or read nothing.',
+    ...(version ? [`If the docs say the line is right, this engine (${version}) may be from before it: uniweb engine update`] : []),
+  ]
 }
 
 /** The foundation's name and version, as `register` registered them: `main.js`'s name, else package.json's. */

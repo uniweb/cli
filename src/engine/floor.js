@@ -38,9 +38,34 @@ function partsOf(floor) {
   return m ? [Number(m[1]), Number(m[2])] : null
 }
 
+/** Whether `floor` is a floor as written: a `MAJOR.MINOR` string, or `MAJOR.MINOR.PATCH`. */
+export const isEngineFloor = (floor) => partsOf(floor) !== null
+
+/**
+ * The floor a foundation states when it is above the engine's release, or null: what explains a
+ * registration the engine refused, and what says a project already registered was tested on a newer
+ * one. ⛔ It decides nothing: which floors an engine serves is the engine's own answer.
+ *
+ * @param {string} foundationDir
+ * @param {object|null|undefined} engineInfo - the engine's `engine.json`
+ * @returns {string|null}
+ */
+export function floorAboveEngine(foundationDir, engineInfo) {
+  const engine = partsOf(floorOfEngineVersion(engineInfo?.version))
+  if (!engine) return null
+  let floor
+  try {
+    floor = JSON.parse(readFileSync(join(foundationDir, 'package.json'), 'utf8'))?.uniweb?.engine
+  } catch {
+    return null
+  }
+  const want = partsOf(floor)
+  if (!want) return null
+  return want[0] > engine[0] || (want[0] === engine[0] && want[1] > engine[1]) ? floor : null
+}
+
 /**
  * Raise a foundation's floor to what the engine it is registered on names, never lowering it.
- * `package.json` is rewritten only when the floor rises, its other keys and indentation kept.
  *
  * @param {string} foundationDir
  * @param {object|null|undefined} engineInfo - the engine's `engine.json`
@@ -49,7 +74,18 @@ function partsOf(floor) {
  */
 export function raiseEngineFloor(foundationDir, engineInfo) {
   const floor = floorOfEngineVersion(engineInfo?.version)
-  if (!floor) return null
+  return floor ? raiseFloorTo(foundationDir, floor) : null
+}
+
+/**
+ * Raise a foundation's floor to `floor`, never lowering it. `package.json` is rewritten only when the
+ * floor rises, its other keys and indentation kept.
+ *
+ * @param {string} foundationDir
+ * @param {string} floor - as `isEngineFloor` takes it
+ * @returns {{ floor: string, from: string|null }|null}
+ */
+export function raiseFloorTo(foundationDir, floor) {
   const path = join(foundationDir, 'package.json')
   let text
   let pkg

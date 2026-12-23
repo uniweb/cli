@@ -19,6 +19,7 @@
 import fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { isEngineFloor } from '../engine/floor.js'
 
 /**
  * Validation error with structured details
@@ -37,7 +38,8 @@ export const ErrorCodes = {
   INVALID_TEMPLATE_JSON: 'INVALID_TEMPLATE_JSON',
   MISSING_CONTENT_DIR: 'MISSING_CONTENT_DIR',
   MISSING_REQUIRED_FIELD: 'MISSING_REQUIRED_FIELD',
-  NESTED_PACKAGE_CODE: 'NESTED_PACKAGE_CODE'
+  NESTED_PACKAGE_CODE: 'NESTED_PACKAGE_CODE',
+  INVALID_ENGINE: 'INVALID_ENGINE'
 }
 
 /**
@@ -76,6 +78,16 @@ export async function validateTemplate(templateRoot) {
       'template.json missing required field: name',
       ErrorCodes.MISSING_REQUIRED_FIELD,
       { field: 'name' }
+    )
+  }
+
+  // The oldest Application Engine release its foundation works with (`applyTemplateMetadata`)
+  if (metadata.engine !== undefined && !isEngineFloor(metadata.engine)) {
+    throw new ValidationError(
+      `template.json's engine is ${JSON.stringify(metadata.engine)}. It names the oldest Application Engine release ` +
+        'the template works with, as a string: "1.12". Written as a number, 1.10 would be read as 1.1.',
+      ErrorCodes.INVALID_ENGINE,
+      { path: metadataPath }
     )
   }
 

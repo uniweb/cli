@@ -30,7 +30,7 @@ import {
   scaffoldSite,
   applyContent,
   applyStarter,
-  mergeTemplateDependencies
+  applyTemplateMetadata
 } from '../utils/scaffold.js'
 import {
   resolvePlacement,
@@ -1255,15 +1255,7 @@ async function applyFromTemplate(
         { onProgress: (msg) => info(`  ${msg}`) }
       )
 
-      // Merge template dependencies
-      if (metadata.dependencies) {
-        const deps =
-          metadata.dependencies[packageType] ||
-          metadata.dependencies[match?.name]
-        if (deps) {
-          await mergeTemplateDependencies(join(targetDir, 'package.json'), deps)
-        }
-      }
+      await applyTemplateMetadata(targetDir, metadata, { type: packageType, name: match.name })
 
       // If site content applied, inform about expected section types
       if (packageType === 'site' && metadata.components) {

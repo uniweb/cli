@@ -77,3 +77,20 @@ test('control: a flat foundation passes, and so does a src/ that holds only help
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the engine a template needs is a string, since 1.10 written as a number is 1.1', async () => {
+  const files = { 'foundation/main.js': 'export default {}\n', 'site/site.yml': 'name: Probe\n' }
+  const meta = (engine) => JSON.stringify({ name: 'Probe', format: 2, engine })
+  const root = template({ ...files, 'template.json': meta('1.12') })
+  assert.equal((await validateTemplate(root)).engine, '1.12')
+  rmSync(root, { recursive: true, force: true })
+  for (const engine of [1.12, 'newest']) {
+    const wrong = template({ ...files, 'template.json': meta(engine) })
+    await assert.rejects(validateTemplate(wrong), (err) => {
+      assert.equal(err.code, 'INVALID_ENGINE')
+      assert.match(err.message, /as a string: "1\.12"/)
+      return true
+    })
+    rmSync(wrong, { recursive: true, force: true })
+  }
+})

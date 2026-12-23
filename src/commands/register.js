@@ -105,6 +105,7 @@ import {
 import { deriveScope, publishScope, belongsToScope } from '../utils/registry-orgs.js'
 import { BackendClient } from '../backend/client.js'
 import { resolveWorkspace, scopeOfWorkspace, topOfChildHandle, SOURCE_LABEL } from '../backend/workspace.js'
+import { engineAtOrigin } from '../engine/on-this-machine.js'
 import { writeJsonPreservingStyleAsync } from '../utils/json-file.js'
 import { newerInput } from '../utils/foundation-freshness.js'
 import { unregisteredLocalTypes } from '../backend/unregistered-types.js'
@@ -753,12 +754,16 @@ export async function deriveScopeFromLogin(client, args, { quiet = false } = {})
   if (fromWorkspace) {
     if (refusedReservedScope(fromWorkspace, 'The workspace you work in is')) return null
     const named = `${colors.bright}${fromWorkspace}${colors.reset}`
+    // An engine on this machine: the workspace is the engine's own, which `uniweb dev` named for this
+    // process, so neither a variable the developer never set nor a flag it doesn't take is offered.
     if (!quiet) console.error(
-      personal
-        ? `Registering under your personal scope ${named} — you work in your personal workspace (${SOURCE_LABEL[ws.source]}). For an org: --scope @org.`
-        : child
-          ? `Registering under ${named} — the organization of ${ws.workspace}, the workspace you work in (${SOURCE_LABEL[ws.source]}). For another scope: --scope @org.`
-          : `Registering under ${named} — the workspace you work in (${SOURCE_LABEL[ws.source]}). For another scope: --scope @org.`
+      engineAtOrigin(client.origin)
+        ? `Registering under ${named}, the organization this engine works in. For another, name it in main.js: name: '@org/…'.`
+        : personal
+          ? `Registering under your personal scope ${named} — you work in your personal workspace (${SOURCE_LABEL[ws.source]}). For an org: --scope @org.`
+          : child
+            ? `Registering under ${named} — the organization of ${ws.workspace}, the workspace you work in (${SOURCE_LABEL[ws.source]}). For another scope: --scope @org.`
+            : `Registering under ${named} — the workspace you work in (${SOURCE_LABEL[ws.source]}). For another scope: --scope @org.`
     )
     return fromWorkspace
   }

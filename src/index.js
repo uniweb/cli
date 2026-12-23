@@ -49,7 +49,7 @@ import {
   scaffoldSite,
   applyContent,
   applyStarter,
-  mergeTemplateDependencies,
+  applyTemplateMetadata,
   getWorkspaceTemplateOutputs
 } from './utils/scaffold.js'
 import {
@@ -593,14 +593,7 @@ async function createFromContentTemplate(
       }
     }
 
-    // Merge template dependencies into package.json
-    if (metadata.dependencies) {
-      const deps =
-        metadata.dependencies[pkg.name] || metadata.dependencies[pkg.type]
-      if (deps) {
-        await mergeTemplateDependencies(join(fullPath, 'package.json'), deps)
-      }
-    }
+    await applyTemplateMetadata(fullPath, metadata, pkg)
   }
 
   success(`Created project: ${projectName}`)

@@ -8,7 +8,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { floorOfEngineVersion, raiseEngineFloor } from '../src/engine/floor.js'
+import { floorAboveEngine, floorOfEngineVersion, isEngineFloor, raiseEngineFloor, raiseFloorTo } from '../src/engine/floor.js'
+import { engineBehindLines } from '../src/engine/dev.js'
 
 function foundation(pkg, { indent = 2, newline = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'uw-engine-floor-'))
@@ -71,4 +72,53 @@ test('⛔ an engine that names no release leaves the file untouched', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   }
+})
+
+test('a floor is a MAJOR.MINOR string, or MAJOR.MINOR.PATCH', () => {
+  for (const floor of ['1.12', '1.6.2', '2.0']) assert.equal(isEngineFloor(floor), true, floor)
+  for (const floor of [1.12, '1', 'v1.12', '1.12.0+3', '', null, undefined]) assert.equal(isEngineFloor(floor), false, String(floor))
+})
+
+test('⭐ the floor a template states stays when an older engine registers the foundation', () => {
+  const dir = foundation({ name: 'src' })
+  try {
+    assert.deepEqual(raiseFloorTo(dir, '1.12'), { floor: '1.12', from: null })
+    assert.equal(raiseEngineFloor(dir, { version: '1.5.2' }), null)
+    assert.equal(pkgOf(dir).uniweb.engine, '1.12')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('⭐ a floor above the engine’s release is named; one the engine serves, or none to compare, is not', () => {
+  const cases = [
+    ['1.12', '1.5.2', '1.12'],
+    ['2.0', '1.12.0', '2.0'],
+    ['1.5', '1.5.2', null],
+    ['1.5', '1.12.0', null],
+    ['1.12', 'dev', null],
+    ['1.12', '0.0.0+4.abc12345', null],
+    [undefined, '1.5.2', null],
+  ]
+  for (const [floor, version, expected] of cases) {
+    const dir = foundation({ name: 'src', uniweb: { engine: floor } })
+    try {
+      assert.equal(floorAboveEngine(dir, { version }), expected, `${floor} on ${version}`)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  assert.equal(floorAboveEngine(join(tmpdir(), 'uw-no-such-foundation'), { version: '1.5.2' }), null)
+})
+
+test('⭐ an engine behind the project says what doesn’t work and how to move it, never a reset', () => {
+  const refused = engineBehindLines({ floor: '1.12', version: '1.5.2', refused: true, notice: null })
+  assert.match(refused[0], /needs Application Engine 1\.12 or newer, and its engine is release 1\.5\.2/)
+  assert.match(refused.at(-1), /^No newer release is offered yet/)
+
+  const notice = 'Engine release 1.12.0 is offered; mending runs 1.5.2. To move to it: uniweb engine update mending'
+  const registeredBefore = engineBehindLines({ floor: '1.12', version: '1.5.2', refused: false, notice })
+  assert.match(registeredBefore[0], /was last tested on Application Engine 1\.12, and its engine is release 1\.5\.2/)
+  assert.equal(registeredBefore.at(-1), notice)
+  for (const line of [...refused, ...registeredBefore]) assert.doesNotMatch(line, /reset/)
 })
