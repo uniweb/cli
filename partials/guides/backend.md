@@ -148,6 +148,7 @@ access:
   '@/vehicle':
     add: [sales]             # who adds entries: open (every signed-in account) · [teams] · [] (the operator alone)
     all: { sales: edit }     # every entry of the type, not only one's own: <team> or members → read | edit; a team → admin
+    payments: [sales]        # teams that read the card payments for its entries; `admin` doesn't include them
   '@/request': { add: open } # each member keeps their own
 store:                       # the types the solution sells, listed first where the owner picks
   sells: ['@/membership']
