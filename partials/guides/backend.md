@@ -219,7 +219,7 @@ const catalogs = content.data.store   // [{ info: { name, currency }, offering: 
 - Join each record to the offering whose `entry.entity` is its uuid. This `entry` is records' reference, `{ schema, entity, brief }`; the signed-in store's offering (`useStore()`) names the same record `{ uuid, model_name, brief }`, so its `uuid` is this `entity`. `price` is in the currency's smallest unit, and `currency` is the offering's own or else `info.currency`.
 - More than one catalog means none is the store, and a buyer can't pay: show no price.
 - It needs the site's backend and Live Records (`records: true`). Buying, and anything that is one member's own, is `useStore()` after sign-in.
-- A price the owner changes reaches visitors within about five minutes: the host keeps each answer that long, by design.
+- A price the owner changes takes time to reach visitors. The host keeps each answer for about five minutes, and shows a page it has already rendered while it refreshes it for the next visit. So on a page with few visits, the first visitor after the change can see the old price, up to a day later. Checkout charges the store's current price.
 - The catalog is the backend's, written by the owner in the app, so a build and a push refuse `records/uniweb/catalog/` files.
 
 ## Who holds an entry, gifts, and the staff's records
