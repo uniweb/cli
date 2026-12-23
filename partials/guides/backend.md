@@ -199,12 +199,12 @@ await buy(offering) // sends the buyer to pay; a free one-off is held at once
 - A coupon code: `const { check, coupon, applied, status, clear } = useCoupon()`. `check(code)` previews it with the checkout's rules: `coupon.discount` (`{ type: 'percent'|'amount', value, currency?, duration }`), or `valid: false` with `coupon.reason`, one of `COUPON_REASON`. `couponReason(coupon, offering)` adds `wrong_currency` (an amount off in another currency); a free offering ignores a code. Word each reason in your foundation, with a fallback for a new one. Then `buy(offering, { coupon: applied })`. It checks again, and a refusal's `cause` is the same set.
 - Paying in the page: `buy(offering, { coupon: applied, inPage: true })` opens the provider's form in the page, and nothing navigates. `useStore()`'s `payment` is that form until it is paid or cancelled: `<Overlay onClose={payment.cancel}><div ref={payment.mount} /></Overlay>`. `payment.quote` is what it will charge, and `settling` names the offering while the store is read until it says `owned`. An engine with no payment account answers a page to pay on, and the buyer is sent there instead.
 
-**Prices for visitors who aren't signed in** come as records, so the first page a visit lands on already shows them, to people and to search engines. A section type declares the store's catalog, a site query reads it, the section (or its page) asks for that query, and the site's `blueprint.yml` opens it to visitors. All four are needed. Without `query: store` nothing fetches it, and the section gets no data, with no warning. The engine leaves the `publicQueries` line out (`not_a_site_type`) while no section's `data:` reads `@uniweb/catalog`.
+**Prices for visitors who aren't signed in** come as records, so the first page a visit lands on already shows them, to people and to search engines. A section type declares the store's catalog, a site query reads it, the section, its page or the whole site asks for that query, and the site's `blueprint.yml` opens it to visitors. All four are needed. Without `query: store` nothing fetches it, and the section gets no data, with no warning. The engine leaves the `publicQueries` line out (`not_a_site_type`) while no section's `data:` reads `@uniweb/catalog`.
 
 ```yaml
 # queries.yml
 store: { schema: '@uniweb/catalog' }
-# the section's frontmatter, or its page.yml
+# site.yml, for the top-level pages and the layout areas; or a page.yml, or a section's frontmatter
 query: store
 # blueprint.yml
 publicQueries:
@@ -213,10 +213,11 @@ publicQueries:
 
 ```jsx
 // meta.js: data: { store: { schema: '@uniweb/catalog', whole: true } }
-const catalogs = content.data.store   // [{ info: { name, currency }, offering: [{ entry: { schema, entity, brief }, price, currency?, charge_kind }] }]
+const catalogs = content.data.store   // [{ info: { name, currency }, offering: [{ entry: { schema, entity, brief }, price, currency?, charge_kind, recurring_interval?, on_sale? }] }]
 ```
 
 - Join each record to the offering whose `entry.entity` is its uuid. This `entry` is records' reference, `{ schema, entity, brief }`; the signed-in store's offering (`useStore()`) names the same record `{ uuid, model_name, brief }`, so its `uuid` is this `entity`. `price` is in the currency's smallest unit, and `currency` is the offering's own or else `info.currency`.
+- **Leave out an offering with `on_sale: false`.** The catalog lists what the owner has switched off, and a new offering starts off unless they chose to sell it at once, so a price still being decided is among them. The signed-in store leaves these out itself.
 - More than one catalog means none is the store, and a buyer can't pay: show no price.
 - It needs the site's backend and Live Records (`records: true`). Buying, and anything that is one member's own, is `useStore()` after sign-in.
 - A price the owner changes takes time to reach visitors. The host keeps each answer for about five minutes, and shows a page it has already rendered while it refreshes it for the next visit. So on a page with few visits, the first visitor after the change can see the old price, up to a day later. Checkout charges the store's current price.
