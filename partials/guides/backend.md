@@ -88,7 +88,7 @@ await writer.setDraft(true)                                      // off every pu
 ## Rich text a member writes
 
 ```jsx
-import { useRichTextEditor, RichTextContent } from '@uniweb/sdk/rich-text'   // TipTap 3.x, an optional peer: install it, load the editor lazily
+import { useRichTextEditor, RichTextContent } from '@uniweb/sdk/rich-text'   // TipTap 3.x, an optional peer: install it, load your editor with onDemand
 const editor = useRichTextEditor({ value, onChange })                         // onChange(doc): each change as a backend stores it
 <RichTextContent editor={editor} />                                           // your toolbar: editor.chain().focus().toggleBold().run()
 ```
