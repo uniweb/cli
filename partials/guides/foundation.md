@@ -54,7 +54,7 @@ Skip it and prose is unstyled (lists lose bullets) while the markup looks right;
 **Dates:** `DateText`, `formatDate(value, options)`, `dayOf(moment?)` (below)
 **Content:** `Section`, `Prose`, `Article`, `Render` (ProseMirror → React), `ChildBlocks`, `ChildGrid`, `splitContent()`
 **Media:** `Visual` (a `content.media` item by kind; or first of inset/video/image), `Image`, `Media` (video), `Icon`, `Asset`, `SectionBackground`
-**Navigation:** `Link`, `useActiveRoute()`, `useWebsite()`, `useRouting()`; a page's own addresses: `Subroutes`, `SubrouteLink`, `useSubroute()` (below)
+**Navigation:** `Link`, `useActiveRoute()` (in a menu, `isActiveOrAncestor(page)` for the highlight and `isActive(page)` for `aria-current="page"`, which a screen reader reads), `useWebsite()`, `useRouting()`; a page's own addresses: `Subroutes`, `SubrouteLink`, `useSubroute()` (below)
 **Header/layout:** `useScrolled(threshold)`, `useMobileMenu()`, `useAppearance()`
 **Overlays:** `Overlay`
 **Keyboard:** `useShortcut('mod+k', fn)`, `useShortcuts({…})`, `useShortcutLabel('mod+k')` — `mod` is Cmd on Apple, Ctrl elsewhere; the label renders per platform
