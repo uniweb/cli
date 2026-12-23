@@ -175,6 +175,8 @@ function Article({ content, block }) {   // data: { article: { schema: '@std/art
 }
 ```
 
+A list is read `content.data.articles ?? []`. A default in a destructuring (`const { articles = [] } = content.data`) stands in for `undefined` only, so the section works while its records are there and throws the day an answer is slow or fails.
+
 **Authoring queries** — `where:`, `sort:` (one key), `limit:` — select a query's records and narrow a fetch's. The browser evaluates them over fetched records; a host that answers queries evaluates the same language at the source; a transport receives them under `narrow`. The declaration is identical in every case.
 
 **Component-side fetching** for a search box, "load more", a lazy popover: `useFetched`, `useCacheEntry`, `useWholeRecord` share the framework's cache and dedupe same-key requests. On a prerendered page a hook's first render finds only the page's own data; anything else prerenders as the loading state. Declare a key for whatever a page must show without JavaScript.
