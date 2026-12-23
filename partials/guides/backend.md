@@ -179,7 +179,7 @@ From a terminal, once the site is published and its engine is running, `uniweb s
 ## Selling
 
 ```jsx
-import { useStore, useCoupon, couponReason, useEntitlements, useHolders, STORE_REASON, COUPON_REASON } from '@uniweb/sdk'
+import { useStore, useCoupon, couponReason, useEntitlements, STORE_REASON, COUPON_REASON } from '@uniweb/sdk'
 const { status, offerings, stateOf, buy, working } = useStore({ entity: course.uuid })   // 'none': the site sells nothing
 stateOf(offering)   // 'owned' · 'change' (another of a one_of set: change(offering)) · 'holds-another' (of a set they hold, can't switch) · 'not-eligible' (sold to some teams, not this person's) · 'take' (a free one-off) · 'not-ready' (payments not connected) · 'buy'
 await buy(offering) // sends the buyer to pay; a free one-off is held at once
@@ -192,7 +192,7 @@ await buy(offering) // sends the buyer to pay; a free one-off is held at once
 - **Only buyers act on what's inside a sold thing** when the engine checks it, not your UI. An entry can point only at records its creator can read or reach through a purchase, so: (1) don't open the sold type to `members` in `blueprint.yml` (signed-in people see its card in the store, and visitors through a public query); (2) the sold type lists its parts with `sold_with: true`; (3) what a buyer creates points at a part through a **`required`** reference (a submission's `quiz: { ref: '@/quiz', required: true }`). Then a non-buyer's create is `403`. A reference that isn't required, or that names the sold type itself, lets anyone create one. The store shows the sold thing's card and the cards its card lists, so keep private data out of briefs.
 - A member cancels a subscription on the site, never by writing to the owner: `const { entitlements, cancel, resume } = useEntitlements()`. A row held by subscription carries `subscriptions` (`{ id, status, current_period_end, cancel_at_period_end }`), and `ends_at` once every way it is held is ending, the date to show ("ends on …"). `cancel(id)` ends it when the period paid for ends, and access stays until then; `resume(id)` takes that back while the period runs.
 - **A set held one at a time** (`store.one_of` in `blueprint.yml`, such as membership levels): `change(offering)` from `useStore()` switches the member's subscription to another of the set when its period ends (`offering.change.effective_at`), and `undoChange(subscription)` takes it back, as does `useEntitlements()`'s `undoChange(id)`, where a waiting subscription carries `change: { offering, effective_at }`. A checkout of one they hold another of is refused, `reason: 'holds_another'`.
-- `useEntitlements()` — what the viewer holds, for "My courses". `useHolders({ schema, uuid })` — who holds an entry, for a roster, a page at a time (`more()` while `next`): its owner's or an `admin`'s to read, `forbidden` for anyone else, so draw nothing.
+- `useEntitlements()` — what the viewer holds, for "My courses". Who else holds an entry is the next section.
 - Why a checkout was refused: `error.reason`. `STORE_REASON` names `no_store`, `not_eligible`, `coupon_not_applicable` (its cause in `error.extensions.cause`) `already_owned` (the buyer holds it) and `holds_another` (they hold another of a `one_of` set: offer `change` instead); the engine may name others, so word a fallback.
 - **An offering the owner sells only to some teams** reads `can_buy: false` for anyone in none of them, and `stateOf` answers `'not-eligible'`: draw no Buy button, and show `offering.who_may_buy` when the owner wrote one ("Members only"). It never says which team. The same words reach visitors on the public catalog's offering.
 - A coupon code: `const { check, coupon, applied, status, clear } = useCoupon()`. `check(code)` previews it with the checkout's rules: `coupon.discount` (`{ type: 'percent'|'amount', value, currency?, duration }`), or `valid: false` with `coupon.reason`, one of `COUPON_REASON`. `couponReason(coupon, offering)` adds `wrong_currency` (an amount off in another currency); a free offering ignores a code. Word each reason in your foundation, with a fallback for a new one. Then `buy(offering, { coupon: applied })`. It checks again, and a refusal's `cause` is the same set.
@@ -220,6 +220,24 @@ const catalogs = content.data.store   // [{ info: { name, currency }, offering: 
 - It needs the site's backend and Live Records (`records: true`). Buying, and anything that is one member's own, is `useStore()` after sign-in.
 - A price the owner changes reaches visitors within about five minutes: the host keeps each answer that long, by design.
 - The catalog is the backend's, written by the owner in the app, so a build and a push refuse `records/uniweb/catalog/` files.
+
+## Who holds an entry, gifts, and the staff's records
+
+```jsx
+const { status, holders, counts, give, end } = useHolders({ schema: '@/level', uuid, all: true })   // or entries: [levels], several read together
+holders[0]   // { entry: { uuid, model_name }, account: { uuid, handle, brief } | null, email | null, sources, since, ends_at?, ended_at?, subscription? }
+await give('ada@example.com', { until: '2027-12-31' })   // a handle, an address, or a row that carries their account; the last day they hold it, or none for good
+await end(holders[0])                                    // ends the gift; what they bought stays theirs
+```
+
+- For whoever administers the entry: its owner, an `admin` on it, or a team with `admin` over the type once its member confirms who they are (below). Everyone else, a buyer included, reads `forbidden`: draw nothing.
+- `sources` holds `purchase`, `subscription` and `comp` (a gift). `endedSince: '2027-01-01'` lists too whoever stopped holding it since, `sources: []`, with `ended_at`. Without `all`, a page at a time: `more()` while `next`.
+- Giving again replaces when it ends: given for good, then until a day, it ends that day. An import of members skips the holders with no `ends_at`.
+- A gift to an address nobody has signed up with holds nothing yet: `give` answers `offered`, `useGiftOffers({ schema, uuid })` lists it, `withdraw(offer)` takes it back, and whoever signs up with the address holds the entry. The engine mails nobody about a gift.
+- `messageHolders({ entries, subject, body, accounts? })` writes to everyone who holds one of the entries, in their inbox (`kind: 'holder_message'`) and by email, once each, and answers `recipients`. `accounts` narrows it to some, by their rows.
+- `useChanges({ schema?, uuid?, since?, until? })` — who added, edited, deleted, drafted or gave what: `{ act, at, actor, entry: { uuid, model_name, title }, subject?, detail? }`, for whoever administers the type. `usePayments({ schema?, since?, until? })` — the payments the store took, for the owner and the teams `payments:` names: `{ kind, paid_at, amount, currency, person, records, refund? }`, `amount` in the currency's smallest unit. Both come newest first, a page at a time or `all: true`, and read `forbidden` until the viewer confirms who they are, so offer that where `useElevation()` says `available`.
+- `since`, `until`, `endedSince` and a gift's `until` are days where the reader is, `'2027-06-30'` or a `Date`, and the last one is whole. Never build the moment yourself.
+- Outside React: `listHolders`, `giveGift`, `endGift`, `listGiftOffers`, `withdrawGiftOffer`, `listChanges`, `listPayments`.
 
 ## The inbox
 
