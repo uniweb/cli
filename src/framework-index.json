@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-23T16:23:59.720Z",
+  "generatedAt": "2026-12-23T19:15:25.648Z",
   "packages": {
     "@uniweb/agent": {
       "version": "0.1.9"
     },
     "@uniweb/build": {
-      "version": "1.29.8"
+      "version": "1.29.9"
     },
     "@uniweb/content-reader": {
       "version": "1.5.19"
@@ -24,7 +24,7 @@
       "version": "1.1.0"
     },
     "@uniweb/kit": {
-      "version": "1.8.12"
+      "version": "1.8.13"
     },
     "@uniweb/loom": {
       "version": "1.1.3"
@@ -36,7 +36,7 @@
       "version": "1.2.19"
     },
     "@uniweb/runtime": {
-      "version": "1.6.33"
+      "version": "1.6.34"
     },
     "@uniweb/scene": {
       "version": "1.0.1"
@@ -48,7 +48,7 @@
       "version": "1.2.4"
     },
     "@uniweb/sdk": {
-      "version": "1.5.15"
+      "version": "1.5.16"
     },
     "@uniweb/semantic-parser": {
       "version": "1.14.0"
@@ -57,7 +57,7 @@
       "version": "1.1.2"
     },
     "@uniweb/templates": {
-      "version": "1.2.22"
+      "version": "1.2.23"
     },
     "@uniweb/theming": {
       "version": "1.3.9"
