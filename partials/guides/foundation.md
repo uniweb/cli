@@ -145,6 +145,7 @@ export default {
   params: { … }, vars: { … }, data: { … }, presets: { … },
   context: {}, initialState: {},
   // sticky: true, underHeader: true, height: '4rem', background: 'self', area: 'header' — section settings and placement, below
+  // whenChanged: "The store holds these prices too: change them there as well." — what else must change once such a section has; an editor's assistant is told it after a change (plain text, 500 characters at most)
 }
 ```
 
