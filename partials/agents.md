@@ -16,7 +16,7 @@ Uniweb is an implementation of **Component Content Architecture (CCA)**: content
 
 **Your work survives.** A component built on tokens renders correctly in every section context, on every site that adopts the foundation, through every rebrand, in the visual editor and in prerendered HTML. A component with `text-gray-900` breaks the first time an author writes `theme: dark`.
 
-**Nothing has to be guessed.** The content shape is guaranteed. The directory listing is the catalog. `meta.js` is the interface. `inspect` prints the truth. The architecture removes exactly the uncertainties — what shape, which component, what it accepts — that make agents invent things.
+**Nothing has to be guessed.** The content shape is guaranteed. The directory listing is the catalog. `meta.js` is the interface. `inspect` prints the truth.
 
 **Other people can act without you.** Every param you declare and every content slot you name is something an author can change in markdown or in the visual editor with no developer, no build and no pull request. The care you put into `meta.js` is the autonomy someone else gets.
 

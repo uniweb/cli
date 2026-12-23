@@ -31,8 +31,11 @@ const TARGET = 32 * 1024
 /** Adding past this means cutting elsewhere. */
 const CEILING = 36 * 1024
 
+/** The longest version the first line could carry: a release that adds a digit never tips the file over. */
+const LONGEST_VERSION = '99.999.999'
+
 test('it stays a core', (t) => {
-  const size = Buffer.byteLength(generateAgentsContent())
+  const size = Buffer.byteLength(generateAgentsContent().replace(getCliVersion(), LONGEST_VERSION))
   if (size > TARGET) t.diagnostic(`AGENTS.md is ${size} bytes, ${size - TARGET} over the ${TARGET}-byte target`)
   assert.ok(size <= CEILING, `AGENTS.md is ${size} bytes, over the ${CEILING}-byte ceiling: adding means cutting elsewhere`)
 })
