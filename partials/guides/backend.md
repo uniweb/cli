@@ -27,11 +27,11 @@ A site's signed-in part is one app: a section type that is a React application, 
 
 ```jsx
 // sections/App/index.jsx: what an author places. It reads what they wrote and hands it on as ordinary props.
-import { lazy, Suspense } from 'react'
-const App = lazy(() => import('../../app/App.jsx').catch(() => ({ default: DidntArrive })))
+import { onDemand } from '@uniweb/kit'
+const App = onDemand(() => import('../../app/App.jsx'), { waiting: Waiting, failed: DidntArrive })
 
 export default function AppSection({ content }) {
-  return <Suspense fallback={<Waiting />}><App title={content.title} words={content.data.words} /></Suspense>
+  return <App title={content.title} words={content.data.words} />
 }
 ```
 
@@ -52,7 +52,7 @@ export default function App({ title, words }) {
 }
 ```
 
-Loaded on demand (foundation guide, *Packaging*), the app is out of your public pages: the browser fetches it when someone opens its page. Split again only where the people split, as between members and staff. The first view a host renders is the fallback, so what a search engine should read stays in the section type or on another page.
+Loaded on demand (foundation guide, *Packaging*), the app is out of your public pages: the browser fetches it when someone opens its page. Split again only where the people split, as between members and staff. The first view a host renders is `waiting`, so what a search engine should read stays in the section type or on another page.
 
 ## Reading
 
