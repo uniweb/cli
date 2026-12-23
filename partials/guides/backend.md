@@ -7,7 +7,7 @@ npx uniweb@latest create <name> --template app   # a web app that works, engine 
 npm install @uniweb/sdk                          # in a FOUNDATION you already have, beside @uniweb/kit
 ```
 
-`app` is a workshop's site whose members send in repairs and whose staff answer them; `src/app/README.md` maps its code. **To give a site you have an app**, take that one: `npx uniweb add project workshop --from app` puts it beside yours. From `workshop/src/`, copy `app/`, `sections/MembersArea/`, `schemas/` and the `components/` files they use into your foundation; from `workshop/site/`, `blueprint.yml` beside your `site.yml`; then delete `workshop/`. Add a page for the app (`subroutes: true`), a link to it in your header, which also passes the links the engine mails on to it (as the template's `Header` does), and `backend: true` under `services:`. Then `npx uniweb engine setup`.
+`app` is a workshop's site whose members send in repairs and whose staff answer them; `src/app/README.md` maps its code. **To give a site you have an app**, take that one: `npx uniweb add project workshop --from app` puts it beside yours. From `workshop/src/`, copy `app/`, `sections/App/`, `schemas/` and the `components/` files they use into your foundation; from `workshop/site/`, `blueprint.yml` beside your `site.yml`; then delete `workshop/`. Add a page for the app (`subroutes: true`), a link to it in your header, which also passes the links the engine mails on to it (as the template's `Header` does), and `backend: true` under `services:`. Then `npx uniweb engine setup`.
 
 **Two places hold a site's data, and they share nothing.** *The engine*, which this guide means by the backend, is the site's own: its members, the entries they and the site's staff create, its store. *Where the site is published*, the backend you are logged in to, keeps the site's content: its pages and its `records/` files. A `records/` file never reaches the engine, whatever its type and whatever `uniweb publish` reports: `@uniweb/sdk` never lists it, no member can edit it, and the store can't sell it. Anything the engine works with is an entry created through `@uniweb/sdk` (Writing, below) or by the owner.
 
@@ -26,11 +26,11 @@ When the site has no backend, draw nothing — not a disabled control, not "sign
 A site's signed-in part is one app: a section type that is a React application, on a page the site chooses that owns the path below it (`subroutes: true`; foundation guide, *A page's own addresses*). On a board at `/board`, `/board/members/42` is the app's `/members/42`. Its params configure it, its content gives its name and its words, and its screens are its states. Nobody composes its parts, so a screen is never a section type or a page of its own.
 
 ```jsx
-// sections/Board/index.jsx: what an author places. It reads what they wrote and hands it on as ordinary props.
+// sections/App/index.jsx: what an author places. It reads what they wrote and hands it on as ordinary props.
 import { lazy, Suspense } from 'react'
 const App = lazy(() => import('../../app/App.jsx').catch(() => ({ default: DidntArrive })))
 
-export default function Board({ content }) {
+export default function AppSection({ content }) {
   return <Suspense fallback={<Waiting />}><App title={content.title} words={content.data.words} /></Suspense>
 }
 ```
