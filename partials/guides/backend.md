@@ -65,9 +65,9 @@ const sessions = entity?.hydrated?.items.filter((item) => item.section === 'sess
 - Name your foundation's own types `@/track`, as `meta.js` and `queries.yml` do; a built foundation sends them in its registered scope (`@acme/track`), `uniweb dev` as written. Any other type in full (`@std/person`). Outside a Uniweb build `@/track` is refused (`kind: 'invalid'`).
 - **What a member wrote is text.** `{row.brief.name}` or `<PlainText>`, never `<P text>`, `<H1>`–`<H6>`, `SafeHtml` — a member who typed `<img onerror=…>` would run it as whoever views the page. A rich-text field renders through kit's `Render`.
 - **A listed row is a summary, not the entity.** `row.brief.name`, not `row.name`; no items — read one entity for them. Each item carries `section` (the word a write takes) and `id` (what update/move/remove take). `scope: 'mine'` lists only the viewer's own; without it, also what was shared with them and what a role reaches.
-- **A person's name is on their account, never a type of yours.** Show `viewer.account.display_name` (then `handle`) for the person signed in, and `brief.display_name` for each person a roster lists (holders, teams, share lists). Set it with `useSession().setName(name)`, which works however they signed up: a step after sign-up, or a "my account" screen. A profile type made to hold a name duplicates it.
+- **A person's name is on their account, never a type of yours.** `nameOf(viewer)` for the person signed in, `nameOf(row.owner)` or `nameOf(holder)` for anyone a row names: the name they gave, else their handle, never `username`, and `''` once the account is gone. Set it with `useSession().setName(name)`, which works however they signed up: a step after sign-up, or a "my account" screen. A profile type made to hold a name duplicates it.
 - **`absent` ≠ empty `ready`.** `absent` = nothing this viewer may read (no backend, nobody signed in, or an entry not theirs to see) → render authored content. `ready` with `entities: []` = the service answered, nothing there → your empty state. Confusing them tells a visitor their content is gone when it was never requested.
-- **Read again, an answer stays.** After a write, an elevation or `refresh()`, `useEntity`, `useEntities` and `useMayCreate` keep the answer they had, with `refreshing: true`, until the new one lands; they never go back to `loading`. A form that loads the latest version after a conflict waits for `refreshing` to turn false, or it reopens the copy it had. An entity the page deleted reads as `absent`, with no request.
+- **Read again, an answer stays.** A list (`useEntities`, `useEntityQuery`, `useItemQuery`, holders, changes, payments) is read again when a component comes to show it, since other people add to it; one entry isn't. After a write, an elevation or `refresh()`, `useEntity`, `useEntities` and `useMayCreate` keep the answer they had, with `refreshing: true`, until the new one lands; they never go back to `loading`. A form that loads the latest version after a conflict waits for `refreshing` to turn false, or it reopens the copy it had. An entity the page deleted reads as `absent`, with no request.
 
 ## Writing
 
@@ -187,6 +187,7 @@ await buy(offering) // sends the buyer to pay; a free one-off is held at once
 
 - **What the store sells is an entry of the engine**: a course or a membership your admin area creates with `useEntityWriter` or `useEntityForm`, or one the owner adds. Never a `records/` file: that is the site's content, which the engine never holds, so the owner finds nothing to put on sale.
 - The owner sets prices in the Solution Owner Console, under **Store catalog**: create a catalog first, then add each entry with its price. They also connect their own Stripe account there. `price` is in the currency's smallest unit. Nobody signed in → `absent`: the store is a signed-in member's to read.
+- Write an amount with `formatMoney(offering.price, offering.currency)`: "$49", "¥4,900", in the page's language. Dividing by 100, or by what `Intl` says of the currency, is wrong for some. Options are `Intl.NumberFormat`'s; "/ year" is your words.
 - After paying, the buyer lands on `successUrl` (this page by default). The purchase is written when the payment's notice arrives, so the page there calls `refresh()` until the offering reads `owned`.
 - A purchase lets the buyer read the record, and through it what its `sold_with` references point to: `useEntity({ schema: '@/lesson', uuid, via: course.uuid })`.
 - **Only buyers act on what's inside a sold thing** when the engine checks it, not your UI. An entry can point only at records its creator can read or reach through a purchase, so: (1) don't open the sold type to `members` in `blueprint.yml` (signed-in people see its card in the store, and visitors through a public query); (2) the sold type lists its parts with `sold_with: true`; (3) what a buyer creates points at a part through a **`required`** reference (a submission's `quiz: { ref: '@/quiz', required: true }`). Then a non-buyer's create is `403`. A reference that isn't required, or that names the sold type itself, lets anyone create one. The store shows the sold thing's card and the cards its card lists, so keep private data out of briefs.
@@ -226,6 +227,7 @@ const catalogs = content.data.store   // [{ info: { name, currency }, offering: 
 ```jsx
 const { status, holders, counts, give, end } = useHolders({ schema: '@/level', uuid, all: true })   // or entries: [levels], several read together
 holders[0]   // { entry: { uuid, model_name }, account: { uuid, handle, brief } | null, email | null, sources, since, ends_at?, ended_at?, subscription? }
+nameOf(holders[0])                                       // what to call them; '' once their account is gone
 await give('ada@example.com', { until: '2027-12-31' })   // a handle, an address, or a row that carries their account; the last day they hold it, or none for good
 await end(holders[0])                                    // ends the gift; what they bought stays theirs
 ```
@@ -235,7 +237,7 @@ await end(holders[0])                                    // ends the gift; what 
 - Giving again replaces when it ends: given for good, then until a day, it ends that day. An import of members skips the holders with no `ends_at`.
 - A gift to an address nobody has signed up with holds nothing yet: `give` answers `offered`, `useGiftOffers({ schema, uuid })` lists it, `withdraw(offer)` takes it back, and whoever signs up with the address holds the entry. The engine mails nobody about a gift.
 - `messageHolders({ entries, subject, body, accounts? })` writes to everyone who holds one of the entries, in their inbox (`kind: 'holder_message'`) and by email, once each, and answers `recipients`. `accounts` narrows it to some, by their rows.
-- `useChanges({ schema?, uuid?, since?, until? })` — who added, edited, deleted, drafted or gave what: `{ act, at, actor, entry: { uuid, model_name, title }, subject?, detail? }`, for whoever administers the type. `usePayments({ schema?, since?, until? })` — the payments the store took, for the owner and the teams `payments:` names: `{ kind, paid_at, amount, currency, person, records, refund? }`, `amount` in the currency's smallest unit. Both come newest first, a page at a time or `all: true`, and read `forbidden` until the viewer confirms who they are, so offer that where `useElevation()` says `available`.
+- `useChanges({ schema?, uuid?, since?, until? })` — who added, edited, deleted, drafted or gave what: `{ act, at, actor, entry: { uuid, model_name, title }, subject?, detail? }`, for whoever administers the type. `usePayments({ schema?, since?, until? })` — the payments the store took, for the owner and the teams `payments:` names: `{ kind, paid_at, amount, currency, person, records, refund? }`, `amount` in the currency's smallest unit (`formatMoney`). Both come newest first, a page at a time or `all: true`, and read `forbidden` until the viewer confirms who they are, so offer that where `useElevation()` says `available`.
 - `since`, `until`, `endedSince` and a gift's `until` are days where the reader is, `'2027-06-30'` or a `Date`, and the last one is whole. Never build the moment yourself.
 - Outside React: `listHolders`, `giveGift`, `endGift`, `listGiftOffers`, `withdrawGiftOffer`, `listChanges`, `listPayments`.
 
@@ -263,7 +265,11 @@ Draw each way only where `options` states it. `withProvider(id)`, for each of `o
 An administrator's session reads what their role reaches and changes nothing through the role until they confirm it is them; their own records they edit as always.
 
 ```jsx
-const { available, elevated, until, ways, elevate, requestCode, elevateWithCode, lower, error } = useElevation()
+const { run, asking, cancel, available, elevated, until, ways, elevate, requestCode, elevateWithCode, lower, error } = useElevation()
+// onClick={() => run(() => deleteEntity({ uuid }), t.remove)}: does it at once for someone confirmed; else keeps it, and does it
+//   when they confirm. While it is kept, asking is what you passed second (true with nothing): draw your dialog on it, cancel() to close.
+//   One useElevation() at the top of the app, its run handed down, serves every screen
+//   run asks whoever holds a role, whatever the work is. An entry that may be their own: mayDo(entry, 'delete') === 'now' ? remove() : run(remove)
 // available: the account holds a role that does more than read — offer it only then
 // a session asked for no confirmation (the Solution Owner Console's, for the owner) acts in full: elevated true,
 //   available false; on the site's own pages the owner confirms, as every member does

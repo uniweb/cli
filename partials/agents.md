@@ -106,6 +106,7 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 | A page or section type per app screen; your own router | One type, on a page with `subroutes: true`; kit's `<Subroutes>` draws its states. | silent / not found below it |
 | `useEffect(() => fetch(…))` for records | Declare the key in `meta.js data:`; it arrives in `content.data`, prerendered. | prerenders as loading |
 | `new Date()`, `Date.now()` or `Math.random()` while rendering: a calendar file's `DTSTAMP`, an id | A section renders in the build and again in the browser, so take it from content: the record's date, its `$name`. Only what follows the visitor's clock (open now, upcoming) reads the clock. | silent: each build writes its own time into the pages |
+| `new Date(date).toLocaleDateString()` | Kit's `<DateText value>` or `formatDate(date)`. | silent: a day early in the Americas |
 | `react-icons/lu`, or `<Icon icon="lu-send" />`, for an icon your code always draws | `import { LuSend } from '@uniweb/icons/lu'`: react-icons' names, the drawings authors' icons use. A name is for an icon content supplies: markdown, a param, a record's field. | silent; blank until fetched |
 | A `<script type="application/ld+json">` by hand | Kit's `<StructuredData data={…} />`; the site's and page's are written for you. | XSS |
 | A `Button` or `Card` in `sections/` | `components/`. Everything at the root of `sections/` becomes author vocabulary. | appears in the section picker |
