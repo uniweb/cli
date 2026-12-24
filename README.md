@@ -303,9 +303,9 @@ Develop a foundation locally, then register it for other sites to use. A site ca
 
 **This enables two development patterns:**
 
-_Site-first_ — You're building a website. The foundation is your component library, co-developed with the site. This is the common case.
+_Site-first_ — You're building a website. The foundation is its code, developed along with its content. This is the common case.
 
-_Foundation-first_ — You're building a component system. The site is a test harness with sample content. The real sites live elsewhere—other repositories, other teams, or managed on [uniweb.app](https://uniweb.app). Use `uniweb add site` to add multiple test sites exercising a shared foundation.
+_Foundation-first_ — You're building a foundation that other sites will be made with. The site in your project is a test harness with sample content. The real sites live elsewhere—other repositories, other teams, or managed on [uniweb.app](https://uniweb.app). Use `uniweb add site` to add multiple test sites exercising a shared foundation.
 
 ## Growing Your Project
 
