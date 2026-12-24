@@ -18,32 +18,43 @@ export function bareSectionFile(sectionDir) {
   return ['.jsx', '.tsx', '.js', '.ts'].map((ext) => `${sectionDir}${ext}`).find((file) => existsSync(file)) ?? null
 }
 
-/** A new section type's component, which reads a title, paragraphs and links. */
-export function sectionComponent(name) {
+const indented = (text, by) => text.replace(/^(?=.)/gm, ' '.repeat(by))
+
+// What a new section type's component draws.
+const DRAWN = `<div className="max-w-4xl mx-auto px-6">
+  {title && <H2 text={title} className="text-heading text-3xl font-bold" />}
+  <P text={paragraphs} className="text-body mt-4" />
+  {links.length > 0 && (
+    <div className="mt-6 flex gap-3 flex-wrap">
+      {links.map((link, i) => (
+        <Link key={i} to={link.href} className={cn(
+          'px-5 py-2.5 rounded-lg font-medium transition-colors',
+          i === 0
+            ? 'bg-primary text-primary-foreground hover:bg-primary-hover'
+            : 'bg-secondary text-secondary-foreground hover:bg-secondary-hover'
+        )}>
+          {link.label}
+        </Link>
+      ))}
+    </div>
+  )}
+</div>`
+
+/**
+ * A new section type's component, which reads a title, paragraphs and links.
+ *
+ * @param {string} name
+ * @param {{ within?: string|null }} [options] - the class an extension's Tailwind classes work inside
+ *   (`classesKeptTo`, `@uniweb/build`), for the component's outermost element
+ */
+export function sectionComponent(name, { within = null } = {}) {
   return `import { H2, P, Link, cn } from '@uniweb/kit'
 
 export default function ${name}({ content, params }) {
   const { title, paragraphs = [], links = [] } = content || {}
 
   return (
-    <div className="max-w-4xl mx-auto px-6">
-      {title && <H2 text={title} className="text-heading text-3xl font-bold" />}
-      <P text={paragraphs} className="text-body mt-4" />
-      {links.length > 0 && (
-        <div className="mt-6 flex gap-3 flex-wrap">
-          {links.map((link, i) => (
-            <Link key={i} to={link.href} className={cn(
-              'px-5 py-2.5 rounded-lg font-medium transition-colors',
-              i === 0
-                ? 'bg-primary text-primary-foreground hover:bg-primary-hover'
-                : 'bg-secondary text-secondary-foreground hover:bg-secondary-hover'
-            )}>
-              {link.label}
-            </Link>
-          ))}
-        </div>
-      )}
-    </div>
+${indented(within ? `<div className="${within}">\n${indented(DRAWN, 2)}\n</div>` : DRAWN, 4)}
   )
 }
 `
@@ -64,10 +75,11 @@ export function sectionMeta(name, declaration = '') {
  * `content:` declaration from the family the name resolves to, so the declaration, the component
  * and the starter content agree; without it, the stub declares nothing.
  *
- * @param {{ name: string, sectionDir: string, starter?: boolean }} o
+ * @param {{ name: string, sectionDir: string, starter?: boolean, within?: string|null }} o - `within`,
+ *   as `sectionComponent` takes it
  * @returns {Promise<object|null>} the starter result the declaration came from, with `starter`
  */
-export async function writeSection({ name, sectionDir, starter = false }) {
+export async function writeSection({ name, sectionDir, starter = false, within = null }) {
   await mkdir(sectionDir, { recursive: true })
   let declaration = ''
   let result = null
@@ -76,7 +88,7 @@ export async function writeSection({ name, sectionDir, starter = false }) {
     result = preview.result
     declaration = await declarationFor(preview.result)
   }
-  await writeFile(join(sectionDir, 'index.jsx'), sectionComponent(name))
+  await writeFile(join(sectionDir, 'index.jsx'), sectionComponent(name, { within }))
   await writeFile(join(sectionDir, 'meta.js'), sectionMeta(name, declaration))
   return result
 }

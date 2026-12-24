@@ -1496,8 +1496,11 @@ async function addSection(rootDir, opts) {
     process.exit(1)
   }
 
-  // Create section directory and files
-  const starterResult = await writeSection({ name, sectionDir, starter: opts.starter })
+  // Create section directory and files. In an extension that keeps its classes to its sections, as `add
+  // extension` writes it, a section type puts that class on its outermost element, or has no styles.
+  const { classesKeptTo } = await import('@uniweb/build')
+  const within = /^\.([\w-]+)$/.exec(classesKeptTo?.(join(foundationSrc, 'styles.css')) ?? '')?.[1]
+  const starterResult = await writeSection({ name, sectionDir, starter: opts.starter, within })
 
   success(`Created section '${name}' at ${foundation.path}/${relSectionPath}/`)
   log(

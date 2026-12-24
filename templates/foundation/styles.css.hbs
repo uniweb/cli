@@ -1,0 +1,18 @@
+{{#if isExtension}}
+/* This extension's Tailwind classes work inside an element with the class `ext-{{name}}`, and nowhere else
+   on the page: the site's foundation has a stylesheet of its own there, whose classes they would undo.
+   Give the outermost element of each section type that class: <div className="ext-{{name}}">. Give it, too,
+   to whatever one draws outside itself, such as a dialog at the end of the page. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "@uniweb/kit/theme-tokens.css";
+
+@layer utilities {
+  .ext-{{name}} {
+    @tailwind utilities;
+  }
+}
+{{else}}
+/* Tailwind reads this whole foundation, in its own build and in a site's, so no folder can be left out. */
+@import "tailwindcss" source("./");
+@import "@uniweb/kit/theme-tokens.css";
+{{/if}}

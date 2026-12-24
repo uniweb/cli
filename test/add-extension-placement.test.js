@@ -26,7 +26,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findSiteExtension } from '@uniweb/build'
+import { classesKeptTo, findSiteExtension } from '@uniweb/build'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const CLI = join(ROOT, 'src/index.js')
@@ -78,6 +78,26 @@ test('a path is the folder created; extensions/<name> is wired the same way', ()
   assert.ok(existsSync(join(workspace, 'extensions', 'glow', 'package.json')))
   assert.match(read('pnpm-workspace.yaml'), /^ {2}- "?extensions\/glow"?$/m)
   assert.match(read('site/site.yml'), /^ {2}- \/glow\/entry\.js$/m)
+})
+
+// Its stylesheet comes after the site's foundation's on the same page. ⛔ Until 2026-12-24 it was a
+// foundation's, whose classes apply to the whole page: added to a site whose menu is `hidden lg:block`, the
+// new extension hid it.
+test('its Tailwind classes are kept to its sections, by a class each new section type is given', () => {
+  const styles = join(workspace, 'extensions/glow/styles.css')
+  assert.equal(classesKeptTo(styles), '.ext-glow')
+  assert.doesNotMatch(read('extensions/glow/styles.css'), /@import "tailwindcss"/)
+  // CONTROL: a foundation's apply to the whole page.
+  assert.equal(classesKeptTo(join(workspace, 'src/styles.css')), null)
+  assert.match(read('src/styles.css'), /^@import "tailwindcss" source\("\.\/"\);$/m)
+
+  const added = cli(['add', 'section', 'Chart', '--foundation', 'glow'], workspace)
+  assert.equal(added.code, 0, added.out)
+  assert.match(read('extensions/glow/sections/Chart/index.jsx'), /return \(\n {4}<div className="ext-glow">\n {6}<div className="max-w-4xl/)
+
+  const plain = cli(['add', 'section', 'Chart', '--foundation', 'src'], workspace)
+  assert.equal(plain.code, 0, plain.out)
+  assert.match(read('src/sections/Chart/index.jsx'), /return \(\n {4}<div className="max-w-4xl/)
 })
 
 test('--path is the folder it goes in, registered exactly — and not wired, saying why', () => {
