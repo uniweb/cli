@@ -168,7 +168,7 @@ A site is any package with a `site.yml`. `paths:` in `site.yml` can mount anothe
 | `@org/name@1.2.3` (catalog ref; `@org/name` with no version must be a workspace package) | no | no — work within its types |
 | `https://…` or `{ url: … }` | no | no |
 
-`extensions:` entries take the same shapes, plus `/<name>/entry.js` for a static build, which `add extension` writes and `publish` refuses (`uniweb guide ship`). The primary foundation wins on a name collision.
+`extensions:` entries take the same shapes, plus `/<name>/entry.js` for dev and static builds, which `add extension` writes and `publish` refuses (`uniweb guide ship`). The primary foundation wins a name collision.
 
 **4. Learn the vocabulary.**
 
