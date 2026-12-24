@@ -69,6 +69,10 @@ const posix = (path) => path.split(sep).join('/')
  * A new library's `package.json`. Private, since foundations bundle it and npm never needs it; React
  * and kit as peers, since the foundation that bundles it provides them.
  *
+ * ⭐ `sideEffects`, as kit has it: a foundation that takes one component from `index.js` gets that one.
+ * Without it the bundler keeps each component whose file does more than declare it, `memo(…)`,
+ * `forwardRef(…)` or `Card.className = …`, with whatever that file imports (measured 2026-12-24).
+ *
  * @param {{ name: string, projectName: string, scope?: string|null, versions?: Record<string,string> }} o
  */
 export function libraryManifest({ name, projectName, scope = null, versions = getVersionsForTemplates() }) {
@@ -85,6 +89,7 @@ export function libraryManifest({ name, projectName, scope = null, versions = ge
       './components/*': './components/*',
       './sections/*': './sections/*'
     },
+    sideEffects: ['*.css'],
     peerDependencies: {
       '@uniweb/kit': versions['@uniweb/kit'],
       react: versions.react

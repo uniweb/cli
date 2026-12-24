@@ -56,6 +56,8 @@ test('⭐ makes the package, lists it in the workspace, and wires each foundatio
   assert.equal(pkg.private, true)
   assert.deepEqual(Object.keys(pkg.peerDependencies).sort(), ['@uniweb/kit', 'react'])
   assert.equal(pkg.exports['./styles.css'], './styles.css')
+  // A build then drops the components a foundation didn't ask `index.js` for.
+  assert.deepEqual(pkg.sideEffects, ['*.css'])
   assert.match(read('libraries/ui/styles.css'), /^@source "\.\/\*\*\/\*\.\{js,jsx\}";$/m)
   assert.ok(existsSync(join(workspace, 'libraries/ui/components')))
   assert.match(read('pnpm-workspace.yaml'), /^ {2}- "?libraries\/ui"?$/m)
