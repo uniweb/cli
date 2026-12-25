@@ -28,6 +28,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import yaml from 'js-yaml'
 import { overlay as OVERLAY } from '@uniweb/schemas'
+import { enumValues } from '@uniweb/schemas/format'
 import { normalizeData } from '@uniweb/schemas/foundation'
 import { resolveDefaultLocale, normalizeLanguageList, isWildcardLanguages, localeLabel } from '@uniweb/core/locale-config'
 
@@ -49,8 +50,8 @@ A section type declares where its words go as one record,
 
 /** The label fields, in the standard's order: how the block is written, and what the app offers. */
 const LABEL_FIELDS = Object.keys(OVERLAY.fields.labels.fields)
-const ROLES = OVERLAY.fields.labels.fields.role.enum
-const ALIGNS = OVERLAY.fields.labels.fields.align.enum
+const ROLES = enumValues(OVERLAY.fields.labels.fields.role.enum)
+const ALIGNS = enumValues(OVERLAY.fields.labels.fields.align.enum)
 
 export async function label(args) {
   const options = { key: null, port: 4780, open: true, file: null }
