@@ -66,7 +66,10 @@ With `provider: endpoint`, `endpoint:` is **required** (no default): `_search` r
 
 ```jsx
 const { results, isLoading, query, isEnabled } = useSearch(website)   // `query` is a debounced function
+query(text, { schema: '@/person' })                                    // only people; or `route: '/docs'`, `type: 'page'`
 ```
+
+On a page that lists one type, search that type: the ten best results of the whole site can hold none of it.
 
 Never hardcode a search endpoint in a component.
 
