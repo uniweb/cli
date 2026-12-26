@@ -43,7 +43,7 @@ test('registered, it says that a foundation has nothing to install', async () =>
   const env = { UNIWEB_SERVER: 'http://registry.test', UNIWEB_TOKEN: 'test-token' }
   const run = await runVerb(SCHEMAS, register, ['--scope', '@academic'], { env, respond })
   assert.equal(run.exitCode, 0, run.output)
-  assert.match(run.output, /Registered 3 data schema\(s\) under @academic/)
+  assert.ok(run.output.includes(`Registered ${academicNames().length} data schema(s) under @academic`), run.output)
   assert.match(run.output, /reads the framework's own copy of it/)
   assert.doesNotMatch(run.output, /@academic\/schemas/)
 })
