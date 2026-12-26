@@ -1011,7 +1011,7 @@ async function runRegister(args = []) {
   let vendorFiles = {}
   if (standalone) {
     try {
-      schemas = await collectStandaloneSchemas(targetDir)
+      schemas = await collectStandaloneSchemas(targetDir, { scope: scope ? scope.slice(1) : null })
       // A library's mappings, beside its types (`mappings/`): registered with them, after them.
       mappings = await buildMappingMap(targetDir, { ownTypes: Object.keys(schemas || {}), shownIn: 'mappings' })
       // And its compute files (`compute/`), after those.

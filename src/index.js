@@ -2099,9 +2099,10 @@ name takes --scope, else the workspace you work in (an org's scope, or your pers
 one), and register writes it into the name.
 
 Schema scopes:
-  @/name     your own schema, in the foundation's scope   (@/x -> @org/x)
-  @std/name  a shared standard schema (from @uniweb/schemas)
-  @org/name  another org's published schema, referenced by name
+  @/name          your own schema, in the foundation's scope   (@/x -> @org/x)
+  @std/name       a shared standard schema (from @uniweb/schemas)
+  @academic/name  a standard schema for academic institutions (same package)
+  @org/name       another org's published schema, referenced by name
 
 ${colors.bright}Options:${colors.reset}
   --scope @scope     A foundation with a bare name: register under @scope — yours or an
