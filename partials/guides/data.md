@@ -48,7 +48,7 @@ site/
 | `scene` | a Scene Composition Format document | flat |
 | `overlay` | the words drawn over a picture, in the page's language (kit's `LabeledImage`) | flat; a block holds one, so `single: true` |
 
-For a university or another academic institution there is a second set, used the same way (records in `records/academic/<name>/`, keys `'@academic/profile'`), each written by section: `profile`, a person's public page; `project`, a research project; `group`, a research group, a lab or a centre; `unit`, a faculty, a school or a department, which the other three each reference in their brief.
+For a university or another academic institution there is a second set, used the same way (records in `records/academic/<name>/`, keys `'@academic/profile'`), each written by section: `profile`, a person's public page; `project`, a research project; `group`, a research group, a lab or a centre; `unit`, a faculty, a school or a department, which the other three each reference in their brief; `publication`, whose brief is its whole citation, so a list of links shows full references.
 
 Each type's fields, with what each is for: https://github.com/uniweb/schemas/tree/main/src/standard (`src/academic` for that set). A record holds only its type's fields: `uniweb validate` reports one the type lacks, a push refuses it, and a build notes it and leaves it out, so a component receives the same record on a static host and a hosted site. What a site says differently (a topic) goes in a field the type has (`tags`), or the type is not the one.
 
