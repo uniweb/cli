@@ -1486,15 +1486,20 @@ async function runRegister(args = []) {
     info(
       'Registered schemas are content types authors can use in the Uniweb app.'
     )
-    log(
-      `  ${colors.dim}Delivery is separate: a foundation that binds ${scope}/<name> resolves it from${colors.reset}`
-    )
-    log(
-      `  ${colors.dim}disk — a package of its workspace or a library it bundles that defines it, an${colors.reset}`
-    )
-    log(
-      `  ${colors.dim}${scope}/schemas package, or a folder routed in schemas.config.js.${colors.reset}`
-    )
+    if (standalone && readPkgName(targetDir) === '@uniweb/schemas') {
+      // The standard sets ship with the framework, so there is nothing to deliver.
+      log(`  ${colors.dim}A foundation that binds ${scope}/<name> reads the framework's own copy of it.${colors.reset}`)
+    } else {
+      log(
+        `  ${colors.dim}Delivery is separate: a foundation that binds ${scope}/<name> resolves it from${colors.reset}`
+      )
+      log(
+        `  ${colors.dim}disk — a package of its workspace or a library it bundles that defines it, an${colors.reset}`
+      )
+      log(
+        `  ${colors.dim}${scope}/schemas package, or a folder routed in schemas.config.js.${colors.reset}`
+      )
+    }
   }
 
   if (jsonMode) {
