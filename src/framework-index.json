@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-27T02:12:55.366Z",
+  "generatedAt": "2026-12-27T02:39:00.600Z",
   "packages": {
     "@uniweb/agent": {
       "version": "0.1.10"
@@ -42,7 +42,7 @@
       "version": "1.0.1"
     },
     "@uniweb/schemas": {
-      "version": "1.10.0"
+      "version": "1.10.1"
     },
     "@uniweb/scholar": {
       "version": "1.2.6"
