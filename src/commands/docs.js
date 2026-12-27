@@ -93,8 +93,8 @@ ${colors.bright}Internationalization:${colors.reset}
   ${colors.cyan}i18n.localesDir${colors.reset}   Translation files directory (default: "locales")
 
 ${colors.bright}Build Options:${colors.reset}
-  ${colors.cyan}build.prerender${colors.reset}   Enable static HTML generation (default: false)
-                    Generates SEO-friendly static pages
+  ${colors.cyan}build.prerender${colors.reset}   Write each page's HTML (default: true)
+                    What search engines and a visit's first page read
 
 ${colors.bright}Example:${colors.reset}
   ${colors.dim}name: My Site

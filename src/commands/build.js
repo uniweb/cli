@@ -603,6 +603,18 @@ async function buildSiteLink(projectDir, options = {}) {
 }
 
 /**
+ * Whether a site's build writes each page's HTML: it does, unless the site says `build: prerender: false`.
+ * `--prerender` and `--no-prerender` decide over the site.
+ *
+ * ⛔ Until uniweb 1.44.20 only a site that wrote `prerender: true` had its pages, where the docs called it
+ * the default: without that line a static site was one HTML file, and nothing said so.
+ */
+export function prerenders(siteConfig, { prerenderFlag = false, noPrerenderFlag = false } = {}) {
+  if (noPrerenderFlag) return false
+  return prerenderFlag || siteConfig?.build?.prerender !== false
+}
+
+/**
  * Build a site, in its turn: from its foundation to its last page, since each step
  * after Vite's writes into the same `dist/`.
  */
@@ -829,11 +841,7 @@ async function buildWorkspace(workspaceDir, options = {}) {
       log(`${colors.bright}[${site.name}]${colors.reset}`)
 
       const siteConfig = readSiteConfig(site.path)
-      const configPrerender = siteConfig.build?.prerender === true
-
-      let prerender = configPrerender
-      if (prerenderFlag) prerender = true
-      if (noPrerenderFlag) prerender = false
+      const prerender = prerenders(siteConfig, { prerenderFlag, noPrerenderFlag })
 
       // Resolve foundation directory for this site
       const foundationDir = resolveFoundationDir(site.path, siteConfig)
@@ -1023,12 +1031,7 @@ export async function build(args = []) {
       }
 
       // Bundle mode (default for sites, or explicit --bundle).
-      const configPrerender = siteConfig.build?.prerender === true
-
-      // CLI flags override config: --prerender forces on, --no-prerender forces off
-      let prerender = configPrerender
-      if (prerenderFlag) prerender = true
-      if (noPrerenderFlag) prerender = false
+      const prerender = prerenders(siteConfig, { prerenderFlag, noPrerenderFlag })
 
       // If `--foundation-dir` wasn't passed, resolve the local foundation
       // from site.yml + package.json. Required so buildSite() can cascade

@@ -1855,7 +1855,7 @@ ${colors.bright}Usage:${colors.reset}
   uniweb build [options]
 
 At workspace root, builds all foundations first, then all sites.
-Pre-rendering is enabled by default when build.prerender: true in site.yml.
+Each page is prerendered to HTML, unless site.yml says build: prerender: false.
 
 ${colors.bright}Options:${colors.reset}
   --target <type>    Build target (foundation, site) — auto-detected if not specified
@@ -2798,7 +2798,7 @@ ${colors.bright}Build Options:${colors.reset}
   --host <name>      Apply host-specific postBuild (cloudflare-pages, s3-cloudfront, …)
 
   At workspace root, builds all foundations first, then all sites.
-  Pre-rendering is enabled by default when build.prerender: true in site.yml.
+  Each page is prerendered to HTML, unless site.yml says build: prerender: false.
   See \`uniweb <command> --help\` for command-specific detail and examples.
 
 ${colors.bright}Docs Subcommands:${colors.reset}
