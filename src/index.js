@@ -2101,7 +2101,7 @@ one), and register writes it into the name.
 Schema scopes:
   @/name          your own schema, in the foundation's scope   (@/x -> @org/x)
   @std/name       a shared standard schema (from @uniweb/schemas)
-  @academic/name  a standard schema for academic institutions (same package)
+  @academic/name  a schema for an academic institution's backend (same package)
   @org/name       another org's published schema, referenced by name
 
 ${colors.bright}Options:${colors.reset}
