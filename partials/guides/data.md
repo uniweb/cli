@@ -48,7 +48,7 @@ site/
 | `scene` | a Scene Composition Format document | flat |
 | `overlay` | the words drawn over a picture, in the page's language (kit's `LabeledImage`) | flat; a block holds one, so `single: true` |
 
-A second set, `@academic/<name>`, is for an academic institution's own backend, never for the records a site keeps: a university's ordinary site uses the types above. The institution's people fill these in through an app, and its sites only show them, with a query (`schema: '@academic/profile'`) and no record files: `profile`, a person's public profile; `project`, a research project; `group`, a research group, a lab or a centre; `unit`, a faculty, a department or a research centre, which the other three each reference in their brief (a profile may name a `second_unit` too, and lists its other positions in `appointments`, each with its unit); `publication`, whose brief is its whole citation, so a list of links shows full references.
+The `@academic/<name>` types are for the entries people keep in an institution's own Uniweb, never for the records a site keeps: a professor's or a university's ordinary site uses the types above.
 
 Each type's fields, with what each is for: https://github.com/uniweb/schemas/tree/main/src/standard (`src/academic` for that set). A record holds only its type's fields: `uniweb validate` reports one the type lacks, a push refuses it, and a build notes it and leaves it out, so a component receives the same record on a static host and a hosted site. What a site says differently (a topic) goes in a field the type has (`tags`), or the type is not the one.
 
@@ -70,7 +70,9 @@ brief:
 The body — `body.content`.
 ```
 
-**References name the record they point at**: `speaker: ada` for `records/speaker/ada.yml`; a `many` ref is a list of names. A component receives `{ entity, brief }`, and a reference to a draft is left out (the key absent, a list shorter), on every host: read `talk.speaker?.brief.name`. `uniweb validate` and a push report names matching no record; a pull writes names back.
+**References name the record they point at**: `speaker: ada` for `records/speaker/ada.yml`; a `many` ref is a list of names. A component receives `{ entity, brief }`, and a reference to a draft is left out (the key absent, a list shorter), on every host: read `talk.speaker?.brief.name`. It has no `$route`: to link it, give the section the speakers too and find the one it names. `uniweb validate` and a push report names matching no record; a pull writes names back.
+
+**A picture or a file** is a path or an address in a record's file. A component receives an address as text, or an object that holds it, `{ url, mime, size }`, for one uploaded in the app: draw `<Image value={person.photo} alt={person.name} />`, never `<img src={person.photo}>`, which breaks on the records made in the app.
 
 **`records/folder.yml`** — optional, only for folders; moves with the directory (`paths.records`). Needed only when a query wants a *slice*:
 
@@ -131,7 +133,9 @@ pages/blog/
 
 **`current:`** on a section's own `fetch:` chooses how it uses the page's record: `only` (default — the record), `exclude` (the others, "related"), `include` (all, a pager). `fetch: { query: articles, as: related, current: exclude, limit: 3 }`. It follows the query, not the key: a fetch of the route query gets the record unless it says otherwise; a fetch of another query reads `current:` only when written.
 
-**What links to the record**, which the record itself doesn't hold — a person's groups, an author's articles — is a fetch that follows the reference back, on a `[uuid]` page: `fetch: { query: groups, where: { members.member.entity: :slug } }`. The path leads to the field of the *other* record that points here (`members` is the group's list, `member` its reference), then `entity`, the identity it holds; `:slug` is the page's own segment. Under `[slug]` that segment is a name and nothing matches. Narrow the one `groups` query in the section's fetch rather than declaring a second, whose records would have no `$route`. It needs a host that serves records live: plain `uniweb dev` and a static site show none (`uniweb dev --published` does), so a static site lists the groups on the person's record.
+**What links to the record**, which the record itself doesn't hold, such as an author's articles, is a fetch that follows the reference back, on a `[uuid]` page: `fetch: { query: articles, where: { author.entity: :slug } }`. The path leads to the field of the *other* record that points here, inside a list too (`members.person.entity`), then `entity`, the identity it holds; `:slug` is the page's own segment. Under `[slug]` that segment is a name and nothing matches. Narrow the one `articles` query in the section's fetch rather than declaring a second, whose records would have no `$route`. It needs a host that serves records live: plain `uniweb dev` and a static site show none (`uniweb dev --published` does), so a static site lists the articles on the author's record.
+
+**A URL that names no record**, as after somebody removed it: on a host that renders pages on request, the page is still drawn, its record `null` (status `404`, title "Not found"). So the type that draws the record says so once `block.dataLoading` is false; one that returns `null` leaves a page of header and footer. A static site shows its 404 page.
 
 **The record arrives under the key the component declares, as that key says** — one record for `single: true` (`content.data.article`; `null` when the URL names none), a single-element array otherwise; a brief, with the brief's fields at the top (`article.title`), or with `whole: true` the record as stored, each section under its name (`article.brief.title`, `article.body.content`; a flat `fields:` schema's fields sit under `brief`).
 
@@ -141,18 +145,18 @@ pages/blog/
 
 A list carries each record's brief, so heavy parts belong in a section of their own (`@std/article`'s body). A section showing them declares `whole: true`; elsewhere fetch on demand: `const { data: full, loading } = useWholeRecord(open ? record : null, { block, key })` holds the record as stored (`full.body.content`), `null` until it is in. File-based records are written whole at `/data/<name>/<record>.json`; an external query names its one-record request with `record:`. The hook is safe on any query (returns the record you passed when there's no separate source).
 
-**A visitor filters, orders or goes further into a list too long to load whole.** The author's fetch says how many show (`fetch: { query: people, where: { active: true }, limit: 24 }`), and the section asks for the rest:
+**A visitor filters, orders or goes further into a list too long to load whole.** The author's fetch says how many show (`fetch: { query: products, where: { in_stock: true }, limit: 24 }`), and the section asks for the rest:
 
 ```jsx
-const [department, setDepartment] = usePageState('department', '')   // kept through Back
+const [category, setCategory] = usePageState('category', '')         // kept through Back
 const { records, loading, error, next, more } = useRecords({
-  block, key: 'people',                               // a key its meta.js declares
-  where: { department, name: { contains: text } },    // a part that is '' or undefined is left out
-  sort: newest ? 'joined desc' : null,
+  block, key: 'products',                             // a key its meta.js declares
+  where: { category, name: { contains: text } },      // a part that is '' or undefined is left out
+  sort: cheapest ? 'price asc' : null,
 })
 ```
 
-`records` are `content.data.people` until something is chosen (nothing is asked, and they are in the HTML), then the ones that also match, each with `$route`. The fetch's own `where` always holds. While `loading`, the list before it stays; `next` says there are more and `more()` shows them. A component no section fills names a query, `null` asking nothing: `useRecords(open ? { query: 'people', where } : null)`. When the section holds *every* record, `matchWhere(where, records)` from `@uniweb/core` filters with no request. Words anywhere in a record: `useSearch` with `schema` (services guide).
+`records` are `content.data.products` until something is chosen (nothing is asked, and they are in the HTML), then the ones that also match, each with `$route`. The fetch's own `where` always holds. While `loading`, the list before it stays; `next` says there are more and `more()` shows them. `records` is `null` when there is nothing to show: loading, failed, or no fetch fills the key. A component no section fills names a query, `null` asking nothing: `useRecords(open ? { query: 'products', where } : null)`. When the section holds *every* record, `matchWhere(where, records)` from `@uniweb/core` filters with no request. Words anywhere in a record: `useSearch` with `schema` (services guide).
 
 **`queryable:`** declares reader-filterable fields with enough metadata for the foundation to render controls, read with `useQueryable({ block, key })`:
 
