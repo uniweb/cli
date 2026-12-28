@@ -40,8 +40,8 @@
  *
  * Usage:
  *   uniweb build                    # Build current directory (sites default to --bundle)
- *   uniweb build --target foundation # Explicitly build as foundation
- *   uniweb build --target site       # Explicitly build as site
+ *   uniweb build --target foundation # Explicitly build as foundation; at a workspace's root, its foundations alone
+ *   uniweb build --target site       # Explicitly build as site; at a workspace's root, its sites alone
  *   uniweb build --prerender         # Force pre-rendering
  *   uniweb build --no-prerender      # Skip pre-rendering
  *   uniweb build --host <name>       # Pick the host adapter for this build's
@@ -793,7 +793,7 @@ async function discoverWorkspacePackages(workspaceDir) {
  * Build all packages in a workspace
  */
 async function buildWorkspace(workspaceDir, options = {}) {
-  const { prerenderFlag, noPrerenderFlag, host = null } = options
+  const { prerenderFlag, noPrerenderFlag, host = null, only = null } = options
 
   log(`${colors.cyan}${colors.bright}Building workspace...${colors.reset}`)
   log('')
@@ -812,6 +812,15 @@ async function buildWorkspace(workspaceDir, options = {}) {
     log('  uniweb add foundation [folder]    (src/ when none is named)')
     log('  uniweb add site [folder]          (site/ when none is named)')
     log('  uniweb add extension <folder>')
+    process.exit(1)
+  }
+
+  // `--target foundation` or `--target site` at the root: those packages alone. An extension is a foundation.
+  if (only === 'site') foundations.length = extensions.length = 0
+  if (only === 'foundation') sites.length = 0
+  if (only && foundations.length + extensions.length + sites.length === 0) {
+    error(`No ${only} in this workspace`)
+    log(`Add one with: uniweb add ${only}`)
     process.exit(1)
   }
 
@@ -988,6 +997,10 @@ export async function build(args = []) {
     }
   }
 
+  // `--target` at a workspace's root names which of its packages to build. Read as a statement about the root itself, it
+  // built the root as a foundation, and Vite stopped at an index.html nobody had heard of.
+  const workspace = targetType === 'workspace' || isWorkspaceRoot(projectDir)
+
   // Validate prerender flags are only used with site/workspace target
   if ((prerenderFlag || noPrerenderFlag) && targetType === 'foundation') {
     error(
@@ -1007,8 +1020,9 @@ export async function build(args = []) {
 
   // Run appropriate build
   try {
-    if (targetType === 'workspace') {
-      await buildWorkspace(projectDir, { prerenderFlag, noPrerenderFlag, host })
+    if (workspace) {
+      const only = targetType === 'workspace' ? null : targetType
+      await buildWorkspace(projectDir, { prerenderFlag, noPrerenderFlag, host, only })
     } else if (targetType === 'foundation') {
       await buildFoundation(projectDir)
     } else {
