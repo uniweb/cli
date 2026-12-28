@@ -263,7 +263,7 @@ content = { title, pretitle, subtitle, paragraphs, links, images, icons, videos,
 
 **`site.yml`.** `index`, `pages`, `foundation`, `extensions`, `paths`, `placeholders`, `languages`, `services`, `agents`, `seo` (`origin`: scheme + host, `image`: 1200×630), `favicon`, `touchIcon`. `site.yml` and `queries.yml` are public: a browser key goes in `placeholders`, **never a secret**.
 
-**Records — run `uniweb guide data` before touching them.** `records/<schema>/<name>.md|yml|json|bib`, the schema required (§2.2); `queries.yml` names → `{ schema, where, sort, limit, scope }`; a page or section shows one with `query: name` or `fetch: { query, … }` (narrows, never widens); a `[slug]/` directory inside the query's page gives each record a page.
+**Records: read `uniweb guide data` first.** Added in the app, live once saved, or as `records/<schema>/<name>.md|yml|json|bib`, schema required (§2.2). `queries.yml` names → `{ schema, where, sort, limit, scope }`; a page or section takes `query: name` or `fetch: { query, … }` (narrows, never widens); `[slug]/` in that page's directory gives each record a URL.
 
 ### Foundation
 

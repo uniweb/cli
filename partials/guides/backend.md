@@ -220,7 +220,7 @@ const catalogs = content.data.store   // [{ info: { name, currency }, offering: 
 - **Leave out an offering with `on_sale: false`.** The catalog lists what the owner has switched off, and a new offering starts off unless they chose to sell it at once, so a price still being decided is among them. The signed-in store leaves these out itself.
 - More than one catalog means none is the store, and a buyer can't pay: show no price.
 - It needs the site's backend and Live Records (`records: true`). Buying, and anything that is one member's own, is `useStore()` after sign-in.
-- A price the owner changes takes time to reach visitors. The host keeps each answer for about five minutes, and shows a page it has already rendered while it refreshes it for the next visit. So on a page with few visits, the first visitor after the change can see the old price, up to a day later. Checkout charges the store's current price.
+- A price the owner changes reaches visitors within a few minutes, with no publish: the host keeps each answer for about five, and a page it has rendered until something the page shows has changed. Checkout charges the store's current price.
 - The catalog is the backend's, written by the owner in the app, so a build and a push refuse `records/uniweb/catalog/` files.
 
 ## Who holds an entry, gifts, and the staff's records
