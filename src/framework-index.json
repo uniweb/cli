@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-28T02:10:02.468Z",
+  "generatedAt": "2026-12-28T05:27:07.729Z",
   "packages": {
     "@uniweb/agent": {
       "version": "0.1.11"
     },
     "@uniweb/build": {
-      "version": "1.29.17"
+      "version": "1.29.18"
     },
     "@uniweb/content-reader": {
       "version": "1.5.19"
@@ -24,7 +24,7 @@
       "version": "1.1.0"
     },
     "@uniweb/kit": {
-      "version": "1.8.18"
+      "version": "1.8.19"
     },
     "@uniweb/loom": {
       "version": "1.1.3"
