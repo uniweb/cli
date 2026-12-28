@@ -96,17 +96,17 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 | Wrap the component in `<section>`; `Header.as = 'header'` | The runtime wraps every section in a bare `<section>` (no padding to reset); `Type.className` adds classes to it. The built-in layout already wraps the header and footer areas in `<header>`/`<footer>`. | double element |
 | `{content.title}` in JSX | Content fields are **HTML strings**: `<H1 text={content.title} />`. | tags show as text |
 | `<h2><H2 text=… /></h2>` | Kit text components render their own tag. | double tag |
-| `content.items?.map`, `content.title ?? ''` | Never null — strings and arrays, always. | — |
+| `content.items?.map`, `content.title ?? ''` | Never null: strings and arrays, always. | — |
 | `const { plans = [] } = content.data` | A key is `null` until its records answer, which a default doesn't replace: `content.data.plans ?? []`. | throws on a slow answer |
 | `className="sticky top-0"` | `sticky: true` in the type's `meta.js`. | `uniweb dev` names it |
-| A header floated over the hero with `absolute` or `fixed` | `underHeader: true` on the hero's type, `height` and `background: 'self'` on the header's; the bar stays in the flow (foundation guide). | silent — section links land under the bar |
-| `fixed inset-0 z-[9999]` for a modal | `<Overlay>` from kit — layout areas are stacking contexts, no z-index escapes one. | silent — under the header |
-| `typeof window`, `localStorage.theme`, a theme `useEffect` | `useAppearance()`; the scheme is resolved before first paint; kit hooks are SSR-safe. | theme flash |
+| A header floated over the hero with `absolute` or `fixed` | `underHeader: true` on the hero's type, `height` and `background: 'self'` on the header's; the bar stays in the flow (foundation guide). | silent: section links land under the bar |
+| `fixed inset-0 z-[9999]` for a modal | `<Overlay>` from kit: layout areas are stacking contexts, no z-index escapes one. | silent: under the header |
+| `typeof window`, `localStorage.theme`, a theme `useEffect` | `useAppearance()`; the scheme is set before first paint; kit hooks are SSR-safe. | theme flash |
 | `<a href="/about">` | `<Link to="page:about">` (an `id:` survives moves) or `<Link href="/about">`. A bare `<a>` still routes but resolves no `page:` and adds no base path or locale. | silent |
 | `window.location.href = '/fr'` to switch language | `<Link reload href={website.getLocaleUrl('fr')}>` or `website.switchLocale('fr')`. | base-path bug |
 | A page or section type per app screen; your own router | One type, on a page with `subroutes: true`; kit's `<Subroutes>` draws its states. | silent / not found below it |
-| `useEffect(() => fetch(…))` for records | Declare the key in `meta.js data:`; it arrives in `content.data`, prerendered. | prerenders as loading |
-| `new Date()` or `Math.random()` while rendering (a calendar's `DTSTAMP`, an id) | A section renders in the build and again in the browser, so take it from content: the record's date, its `$name`. Only what follows the visitor's clock (open now, upcoming) reads it. | silent: each build writes its own |
+| `useEffect(() => fetch(…))` for records | Declare the key in `meta.js data:`; it arrives in `content.data`, prerendered. Filters, paging: `useRecords`. | prerenders as loading |
+| `new Date()` or `Math.random()` while rendering (a calendar's `DTSTAMP`, an id) | A section renders in the build and again in the browser, so take it from content: a record's date or `$name`. Only what follows the visitor's clock (open now, upcoming) reads it. | silent: each build writes its own |
 | `new Date(date).toLocaleDateString()` | Kit's `<DateText value>` or `formatDate(date)`. | silent: a day early in the Americas |
 | `react-icons/lu`, or `<Icon icon="lu-send" />`, for an icon your code always draws | `import { LuSend } from '@uniweb/icons/lu'`: react-icons' names, the drawings authors' icons use. A name is for an icon content supplies: markdown, a param, a record's field. | silent; blank until fetched |
 | A `<script type="application/ld+json">` by hand | Kit's `<StructuredData data={…} />`; the site's and page's are written for you. | XSS |
@@ -116,14 +116,14 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 | Copy a worker, hook, section type or data type into a second foundation | A library both depend on: `uniweb add library libraries/ui --foundation a,b`; types named in full (`@acme/plan`). `uniweb guide foundation` § Libraries. | silent: the copies drift; `doctor` names a type defined twice |
 | Copy another site's records into this one | Mount its folder for the type in `site.yml`: `paths: { records/acme/plan: ../../hub/site/records/acme/plan }`. `uniweb guide data`. | silent: the copies drift |
 | Validate, enumerate or warn on content the component doesn't use; treat `content:` as an exact schema | Take what you expect and don't touch the rest (§1). `content:` declares what the type reads. | — |
-| `params: { theme, background, grid, sticky, query }` | Section settings — read from `block`, never declared. | foundation build stops, naming it |
+| `params: { theme, background, grid, sticky, query }` | Section settings, read from `block`, never declared. | foundation build stops, naming it |
 | Write `meta.js` as internal metadata | It is the visual editor's UI and other agents' catalog. Labels for people, defaults for everything, author words for params (`columns`, not `gridCols`). | — |
 | `window.uniweb`, `globalThis.uniweb` | `@uniweb/kit` and `block.*` only. | — |
 | `<P text={member.bio} />` | Member and API text is **text**: `{value}` or `<PlainText>`. Only parser strings are safe HTML. | XSS |
 | "Search unavailable" / a disabled control when a service is off | Draw nothing. `isSearchEnabled()`, `isSubmitEnabled()`, `isBackendEnabled()`, `isAssistantEnabled()`. | — |
 | `fetch('/_agent/chat')`, a hardcoded search URL | `resolveService(website, 'assistant')`. | 404 on static hosts |
 | `if (enabled) track(…)` | Never guard; with no destination `track()` is a no-op. | — |
-| framer-motion `initial` / `animate` for an entrance | CSS animation — JS misses the prerendered first paint. | silent; only a build shows it |
+| framer-motion `initial` / `animate` for an entrance | CSS animation: JS misses the prerendered first paint. | silent; only a build shows it |
 
 ### 2.4 Styling and theme
 
@@ -133,9 +133,9 @@ When a rule in §2 feels like friction, that is the moment you are about to take
 | `dark:text-white`, `isDark ? … : …` | Tokens adapt per **section context** (`theme:` on the section): `text-heading`, `text-body`, `bg-section`, `bg-card`, `border-border`. | breaks in context |
 | `text-slate-900`, `text-blue-600` | Tokens, or palette shades from `theme.yml`: `text-primary-600`, `bg-neutral-100`. | silent |
 | `:root { --brand: #… }` | `theme.yml colors:` → 11 shades + semantic tokens. | bypasses theming |
-| `font-serif`, `font-sans` | Tailwind's stack, not the site's — unless the foundation declares it as a `font-*` var in `main.js`. Families are the site's (`theme.yml fonts:`). | silent |
+| `font-serif`, `font-sans` | Tailwind's stack, not the site's, unless the foundation declares it as a `font-*` var in `main.js`. Families are the site's (`theme.yml fonts:`). | silent |
 | `@import url(fonts.googleapis…)` in CSS | `theme.yml fonts.import` / `faces`. | — |
-| `@tailwind base;` | Tailwind v4: `@import "tailwindcss"` plus kit's token imports (theme guide). | silent — most utilities missing |
+| `@tailwind base;` | Tailwind v4: `@import "tailwindcss"` plus kit's token imports (theme guide). | silent: most utilities missing |
 | Trust the foundation's build to prove a class works | A site build and `uniweb dev` read what `styles.css` names: the whole foundation with `@import "tailwindcss" source("./")`, as the scaffold writes, else only the directories `@source` lists. | each names a directory a list missed, as does `doctor` |
 | `prose` from `@tailwindcss/typography`, `prose-invert` | `@import "@uniweb/kit/prose-tokens.css"`; no invert: colors are the theme's. | silent with the plugin; else unstyled lists |
 | `html { scroll-behavior: smooth }` | Never on `html`/`body`; the runtime owns scrolling. | route transitions misbehave |

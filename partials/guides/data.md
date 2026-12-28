@@ -131,15 +131,30 @@ pages/blog/
 
 **`current:`** on a section's own `fetch:` chooses how it uses the page's record: `only` (default — the record), `exclude` (the others, "related"), `include` (all, a pager). `fetch: { query: articles, as: related, current: exclude, limit: 3 }`. It follows the query, not the key: a fetch of the route query gets the record unless it says otherwise; a fetch of another query reads `current:` only when written.
 
+**What links to the record**, which the record itself doesn't hold — a person's groups, an author's articles — is a fetch that follows the reference back, on a `[uuid]` page: `fetch: { query: groups, where: { members.member.entity: :slug } }`. The path leads to the field of the *other* record that points here (`members` is the group's list, `member` its reference), then `entity`, the identity it holds; `:slug` is the page's own segment. Under `[slug]` that segment is a name and nothing matches. Narrow the one `groups` query in the section's fetch rather than declaring a second, whose records would have no `$route`. It needs a host that serves records live: plain `uniweb dev` and a static site show none (`uniweb dev --published` does), so a static site lists the groups on the person's record.
+
 **The record arrives under the key the component declares, as that key says** — one record for `single: true` (`content.data.article`; `null` when the URL names none), a single-element array otherwise; a brief, with the brief's fields at the top (`article.title`), or with `whole: true` the record as stored, each section under its name (`article.brief.title`, `article.body.content`; a flat `fields:` schema's fields sit under `brief`).
 
 **`[...path]/`** (exact spelling) captures the rest of the URL: `/blog/my-post` and `/blog/rust/2025/my-post` both reach it. Variables `:path` (whole capture), `:dir` (before the last segment), `:slug` (last segment) exist under every parametric page (under `[slug]`, `:dir` is empty). A record's own URL is its name, wherever `folder.yml` places it. A query may bind a part — `scope: :dir`, `where: { tag: :dir }` — and an unbound variable drops its clause, so one query serves the list page and the record page alike.
 
 ### Bigger sets
 
-A list carries each record's brief, so heavy parts belong in a section of their own (`@std/article`'s body). A section showing them declares `whole: true`; elsewhere fetch on demand: `const { data: full } = useWholeRecord(record, { query })` holds the record as stored (`full.body.content`). File-based records are written whole at `/data/<name>/<record>.json`; an external query names its one-record request with `record:`. The hook is safe on any query (returns the record you passed when there's no separate source).
+A list carries each record's brief, so heavy parts belong in a section of their own (`@std/article`'s body). A section showing them declares `whole: true`; elsewhere fetch on demand: `const { data: full, loading } = useWholeRecord(open ? record : null, { block, key })` holds the record as stored (`full.body.content`), `null` until it is in. File-based records are written whole at `/data/<name>/<record>.json`; an external query names its one-record request with `record:`. The hook is safe on any query (returns the record you passed when there's no separate source).
 
-**`queryable:`** declares reader-filterable fields with enough metadata for the foundation to render controls:
+**A visitor filters, orders or goes further into a list too long to load whole.** The author's fetch says how many show (`fetch: { query: people, where: { active: true }, limit: 24 }`), and the section asks for the rest:
+
+```jsx
+const [department, setDepartment] = usePageState('department', '')   // kept through Back
+const { records, loading, error, next, more } = useRecords({
+  block, key: 'people',                               // a key its meta.js declares
+  where: { department, name: { contains: text } },    // a part that is '' or undefined is left out
+  sort: newest ? 'joined desc' : null,
+})
+```
+
+`records` are `content.data.people` until something is chosen (nothing is asked, and they are in the HTML), then the ones that also match, each with `$route`. The fetch's own `where` always holds. While `loading`, the list before it stays; `next` says there are more and `more()` shows them. A component no section fills names a query, `null` asking nothing: `useRecords(open ? { query: 'people', where } : null)`. When the section holds *every* record, `matchWhere(where, records)` from `@uniweb/core` filters with no request. Words anywhere in a record: `useSearch` with `schema` (services guide).
+
+**`queryable:`** declares reader-filterable fields with enough metadata for the foundation to render controls, read with `useQueryable({ block, key })`:
 
 ```yaml
 members:
@@ -181,7 +196,7 @@ A list is read `content.data.articles ?? []`. A default in a destructuring (`con
 
 **Authoring queries** — `where:`, `sort:` (one key), `limit:` — select a query's records and narrow a fetch's. The browser evaluates them over fetched records; a host that answers queries evaluates the same language at the source; a transport receives them under `narrow`. The declaration is identical in every case.
 
-**Component-side fetching** for a search box, "load more", a lazy popover: `useFetched`, `useCacheEntry`, `useWholeRecord` share the framework's cache and dedupe same-key requests. On a prerendered page a hook's first render finds only the page's own data; anything else prerenders as the loading state. Declare a key for whatever a page must show without JavaScript.
+**An API the component knows itself** (its own endpoint, its own parameters): `useFetched({ url, transform })` and `useCacheEntry` share the framework's cache and dedupe same-key requests; the site's records are `useRecords`'s and `useWholeRecord`'s (§ *Bigger sets*). On a prerendered page a hook's first render finds only the page's own data; anything else prerenders as the loading state. Declare a key for whatever a page must show without JavaScript.
 
 **`uniweb validate`** checks every record file against declared schemas (missing required, type/enum/format, nested fields, and what a push cannot carry: a field the schema lacks, a markdown body with no field for it); a violation fails it (`--lax` only reports), and `push`/`publish` refuse the same findings. External queries are reported as deferred. A `ref` must name a record in the project (a uuid is left alone); an `options` value isn't checked against the entity it names.
 

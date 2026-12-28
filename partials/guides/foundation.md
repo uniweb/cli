@@ -61,7 +61,7 @@ Skip it and prose is unstyled (lists lose bullets) while the markup looks right;
 **Documentation shells:** `useHeadings()` (the page's headings + the one being read, prerenderable), `website.getBranchHierarchy({ route, for })`, `useVersion()` — `versions` for a switcher (`version.href` is where each leads from this page, for `<Link>`), `isOlderVersion` and `latestVersion` for a notice, `hierarchy({ for: 'left' })` for a menu of one version (the whole tree on a site with none). Kit ships no ready-made layout; write yours in `layouts/`.
 **Layout helpers:** `useGridLayout(columns, { gap })`, `useAccordion({ multiple, defaultOpen })`
 **Theming data:** `useThemeData()`, `useColorContext(block)`
-**Data fetching:** `useFetched`, `useCacheEntry`, `useWholeRecord`
+**Records:** `useRecords` (a visitor's filter, order, next page), `useWholeRecord`, `useQueryable`; an API of your own: `useFetched`, `useCacheEntry` (`uniweb guide data`)
 **Code fetched when it is drawn:** `onDemand(load, { waiting, failed })` (*Packaging*)
 **Forms:** `useFormValues`, `valueAt`, `useFormSubmit`, `submitForm`, `resolveSubmitTarget` (services guide)
 **Utilities:** `cn()`, `SafeHtml`, `SocialIcon`, `filterSocialLinks(links)`, `getSocialPlatform(url)`, `getLocaleLabel(locale)`
