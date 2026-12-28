@@ -561,7 +561,7 @@ Yes. Content is pre-embedded in the initial HTML—no fetch waterfalls, no layou
 
 **What about dynamic routes?**
 
-Pages can define data sources that auto-generate subroutes. A `/blog` page can list the posts, and a `[slug]` page inside it renders each one.
+Uniweb calls them parametric pages. `/blog` names a query over the posts, and a section on it lists them. The `[slug]` page inside it has a URL for each post, and holds as many sections as its author wants: the post, more to read, a sign-up.
 
 **Is Uniweb good for documentation sites?**
 
