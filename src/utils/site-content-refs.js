@@ -9,7 +9,7 @@
  * backend fills in when it wires a site. The reader is tolerant — a backend field
  * rename should degrade, not crash — and is the single adjust-point if the wire field
  * name settles differently. (The site's `@uniweb/folder` is NOT read here: the backend
- * resolves it from the site-content uuid, so the framework never holds a folder uuid.)
+ * resolves it from the site-content uuid, so no file names the folder.)
  */
 
 /**

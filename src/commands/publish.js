@@ -99,10 +99,12 @@ import {
   noteHeldLeftOut,
   ensureItemUuids,
   readFolderItemUuids,
+  readFolderTaken,
   readRecordItemUuids,
   deploymentFields,
   ensureRegisteredFoundation,
   recoverUnbankedIdentity,
+  folderBase,
   keepTranslationsOfEdits,
   createSiteFromItsContent,
   refuseUnsendableRecords,
@@ -721,7 +723,9 @@ export async function publish(args = []) {
           baseVersions: readBaseVersions(siteDir, client.origin),
           itemBaseVersions: readItemBaseVersions(siteDir, client.origin),
           // What a pull held is left out while its files still say it — see `uniweb push`.
-          heldUnits: readHeldUnits(siteDir, client.origin)
+          heldUnits: readHeldUnits(siteDir, client.origin),
+          // The site's folder as this copy last took it — see `uniweb push`.
+          ...readFolderTaken(siteDir, client.origin)
         }),
     // Stamp the PINNED foundation ref (`@scope/name@version`) from the bring-along
     // on the site-content entity — the one key `injectInfo` carries since the
@@ -898,6 +902,7 @@ export async function publish(args = []) {
   })
   const emitOptions = await emitOptionsNow()
   let pkg
+  let base = {}
   try {
     pkg = await emitSyncPackages(siteDir, emitOptions)
     // Identity the backend holds and this copy lacks — see `uniweb push`.
@@ -906,6 +911,9 @@ export async function publish(args = []) {
     if (await keepTranslationsOfEdits({ client, siteDir, pkg, note: (m) => say.dim(m) })) {
       pkg = await emitSyncPackages(siteDir, { ...emitOptions, ...again })
     }
+    // The folder of records goes with the version this copy last took of it — see `uniweb push`.
+    if (!forced) base = await folderBase({ client, siteDir, pkg })
+    if (base.again) pkg = await emitSyncPackages(siteDir, { ...emitOptions, ...again, ...base.again })
   } catch (err) {
     say.err(`Could not build the sync package: ${err.message}`)
     return { exitCode: 1 }
@@ -918,6 +926,11 @@ export async function publish(args = []) {
     return { exitCode: 1 }
   }
   if (refuseChangedHeld(pkg, { error: say.err, note: say.dim })) return { exitCode: 1 }
+  if (base.refusal) {
+    say.err(base.refusal.headline)
+    for (const line of base.refusal.lines) say.dim(line)
+    return { exitCode: 1 }
+  }
   noteHeldLeftOut(pkg, { note: (m) => say.dim(m) })
   // ⭐ `records` is what delivers the records the pages show on the published site — said
   // here, at publish, and never at push: syncing records does not depend on it.

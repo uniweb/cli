@@ -52,6 +52,7 @@ import {
   entityContentHash,
   heldUnitsOf,
   collectFolderItemUuids,
+  collectHeldEntries,
   collectFolderRecordTypes,
   collectQueryUuids,
   siteItemsByKey,
@@ -758,6 +759,8 @@ export function clearRemoteSyncState(siteDir, backend, siteUuid = null) {
     // serve URLs. Surviving the drop, it would rewrite the new site's media to
     // bytes owned by the site this folder used to be.
     applied: {},
+    folderUuid: null,
+    heldEntries: [],
     siteUuid: siteUuid || null
   })
   // ⛔ THE IDENTITY MAPS ARE CLEARED WITH THE REST, and must be. They live in
@@ -1451,9 +1454,83 @@ export function writeFolderItemUuids(siteDir, backend, map) {
  * a record an author had removed from the site in the app came back with a teammate's push from a copy
  * that still held its file (measured on a site, 2026-11-10). A removed entry's `$uuid` leaves with it
  * now, so a record whose file is brought back goes up in an entry of its own.
+ *
+ * ⭐ With what the folder's document says and no file can: which entity it is, and each place it gives a
+ * record beside the one `records/folder.yml` holds (`readFolderTaken`).
  */
 export function writeFolderPlacements(siteDir, backend, folderDoc) {
-  setBackendMap(siteDir, backend, 'folders', collectFolderItemUuids(folderDoc))
+  // The place the files keep a record in stays theirs while the folder has it (`entryInFiles`).
+  const banked = readFolderItemUuids(siteDir, backend)
+  updateSyncCache(siteDir, backend, { folderUuid: folderDoc?.$uuid || null, heldEntries: collectHeldEntries(folderDoc, banked) })
+  setBackendMap(siteDir, backend, 'folders', collectFolderItemUuids(folderDoc, banked))
+}
+/**
+ * The site's folder as this copy last took it, for a push to state what it descends from: `folderUuid`,
+ * by which its version is found among the ones this copy holds (`readBaseVersions`), and `heldEntries`,
+ * the places the app gives a record that the files cannot say, which the push puts back as they were.
+ *
+ * ⛔ THE FOLDER IS THE POOL OF RECORDS ITS OWNER KEEPS IN THE APP, AND A PUSH REPLACES IT WHOLE. Its
+ * version was banked from the start and never sent, since the document a push builds names no entity
+ * and nothing said which one it was. So until 2026-12-28 a developer who had not pulled, and pushed or
+ * published any record, took every record added in the app since off the live site, and moved and
+ * renamed the others back, exit 0 (measured on a local backend).
+ *
+ * @returns {{ folderUuid: string|null, heldEntries: object[] }}
+ */
+export function readFolderTaken(siteDir, backend) {
+  const { folderUuid, heldEntries } = readSyncCacheFile(siteDir, backend)
+  return { folderUuid: folderUuid || null, heldEntries: Array.isArray(heldEntries) ? heldEntries : [] }
+}
+/**
+ * ⛔ A PUSH SENDS THE SITE'S FOLDER ONLY WITH THE VERSION IT DESCENDS FROM. With none the backend has
+ * nothing to compare, and replaces it: whatever the app added is off the site. So where this copy holds
+ * no version of the folder, it is read once, and one of three things is so:
+ *
+ *   - it is the folder of a copy that last synced before 2026-12-28, which holds its version and not
+ *     which entity it is: learned here, and the package goes again with it (`again`);
+ *   - it holds nothing, as a new site's does: there is nothing to lose;
+ *   - it holds records this copy never took, because a pull could not write them, or none was made since
+ *     the first was added in the app: refused. So is a folder that cannot be read.
+ *
+ * Shared by push and publish. `--force` states the files' folder over the app's, and does not ask.
+ *
+ * @returns {Promise<{ again?: { folderUuid: string, heldEntries: object[] }, refusal?: { headline: string, lines: string[] } }>}
+ */
+export async function folderBase({ client, siteDir, pkg }) {
+  const siteUuid = readBackendState(siteDir, client.origin).site?.uuid
+  if (!pkg?.records || !siteUuid) return {}
+  const versions = readBaseVersions(siteDir, client.origin)
+  const known = readFolderTaken(siteDir, client.origin).folderUuid
+  if (known && versions[known]) return {}
+
+  const over = 'To push over it regardless, re-run with --force (this takes off the site every record your files do not hold).'
+  let folderDoc = null
+  try {
+    const res = await client.pullFolder(siteUuid)
+    if (res?.status === 404) return {}
+    if (!res?.ok) throw new Error(`HTTP ${res?.status}`)
+    const docs = entityDocsFromUwx(Buffer.from(await res.arrayBuffer()))
+    folderDoc = docs.find((d) => d?.$schema === '@uniweb/folder') || null
+  } catch (err) {
+    return {
+      refusal: {
+        headline: "Not pushed — the site's folder of records could not be read, and a push replaces it whole.",
+        lines: [String(err?.message ?? err), 'Push again in a moment.', over]
+      }
+    }
+  }
+  if (!folderDoc?.contents?.length) return {}
+  if (folderDoc.$uuid && versions[folderDoc.$uuid]) {
+    const taken = { folderUuid: folderDoc.$uuid, heldEntries: collectHeldEntries(folderDoc, readFolderItemUuids(siteDir, client.origin)) }
+    updateSyncCache(siteDir, client.origin, taken)
+    return { again: taken }
+  }
+  return {
+    refusal: {
+      headline: "Not pushed — the site's folder holds records this copy has not taken, and a push replaces it whole.",
+      lines: ['Run `uniweb pull`, which brings them, or says which it cannot write and why. Then push.', over]
+    }
+  }
 }
 /**
  * What the backend holds each record as — its uuid → the data schema its folder entry names —
@@ -1643,7 +1720,7 @@ export async function recoverRecordsIdentity({ client, siteDir, index, note }) {
       }
       writeRecordItemUuids(siteDir, client.origin, items)
     }
-    const placements = collectFolderItemUuids(folderDoc)
+    const placements = collectFolderItemUuids(folderDoc, folders)
     const missing = Object.fromEntries(Object.entries(placements).filter(([k]) => !folders[k]))
     writeFolderItemUuids(siteDir, client.origin, missing)
     writeHeldTypes(siteDir, client.origin, folderDoc)
@@ -2246,6 +2323,8 @@ export async function comparisonEmit(
     // What a pull held stays out of the comparison as it stays out of a push (`readHeldUnits`), so a
     // hash banked over it compares with the push's.
     heldUnits: heldUnits === undefined ? readHeldUnits(siteDir, backend) : heldUnits,
+    // …and the records' other places in it, which a push states as the app has them (`readFolderTaken`).
+    heldEntries: readFolderTaken(siteDir, backend).heldEntries,
     ...extra
     // ⛔ No `org`: a site's `@/x` refs resolve into its FOUNDATION's scope, which the
     // emit reads itself — the same read a push makes, so the hashes compare alike.
@@ -3194,7 +3273,8 @@ export async function pushSyncPackages({
     const finalized = await pushLane(
       'records',
       () => client.pushFolder(boundSiteUuid, records.buffer, { source }),
-      undefined,
+      // Loaded when it is needed: it reads the backend as `uniweb status` does, from this module's state.
+      async () => (await import('./app-changes.js')).explainStaleRecords({ client, siteDir }),
       { boundUuid: boundSiteUuid, sent: records.buffer }
     )
     if (!finalized) {

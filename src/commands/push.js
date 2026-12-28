@@ -92,11 +92,13 @@ import {
   noteHeldLeftOut,
   readItemUuids,
   readFolderItemUuids,
+  readFolderTaken,
   readQueryUuids,
   readRecordItemUuids,
   deploymentFields,
   ensureRegisteredFoundation,
   recoverUnbankedIdentity,
+  folderBase,
   ensureItemUuids,
   refuseUnsendableRecords,
   createSiteFromItsContent,
@@ -501,7 +503,10 @@ export async function push(args = [], deps = {}) {
           itemBaseVersions: readItemBaseVersions(siteDir, client.origin),
           // ⭐ What a pull held is left out while its files still say what they said, so the backend
           // keeps the app's version (`readHeldUnits`). `--force` sends it with everything else.
-          heldUnits: readHeldUnits(siteDir, client.origin)
+          heldUnits: readHeldUnits(siteDir, client.origin),
+          // ⭐ Which entity the site's folder is, so its version goes too, and the places the app gives a
+          // record that the files cannot say (`readFolderTaken`).
+          ...readFolderTaken(siteDir, client.origin)
         }),
     ...(assetRewrite ? { assetRewrite } : {}),
     ...(assetIds ? { assetIds } : {})
@@ -645,6 +650,7 @@ export async function push(args = [], deps = {}) {
   announceServices({ siteYml, say: { warn }, supports: await foundationSupports(siteDir, siteYml) })
   const emitOptions = await emitOptionsNow()
   let pkg
+  let base = {}
   try {
     pkg = await emitSyncPackages(siteDir, emitOptions)
     // A page, section or record list item the backend holds and this copy has no identity
@@ -656,6 +662,9 @@ export async function push(args = [], deps = {}) {
     if (!output && !dryRun && (await keepTranslationsOfEdits({ client, siteDir, pkg, note }))) {
       pkg = await emitSyncPackages(siteDir, { ...emitOptions, ...again })
     }
+    // ⭐ The folder of records goes with the version this copy last took of it (`folderBase`).
+    if (!output && !dryRun && !force) base = await folderBase({ client, siteDir, pkg })
+    if (base.again) pkg = await emitSyncPackages(siteDir, { ...emitOptions, ...again, ...base.again })
   } catch (err) {
     error(`Could not build the sync package: ${err.message}`)
     return { exitCode: 2 }
@@ -672,6 +681,11 @@ export async function push(args = [], deps = {}) {
   // `--dry-run` say what a push would do, and a push would stop here.
   if (refuseUnsendableRecords(pkg.refusals, { error, note })) return { exitCode: 1 }
   if (refuseChangedHeld(pkg, { error, note })) return { exitCode: 1 }
+  if (base.refusal) {
+    error(base.refusal.headline)
+    for (const line of base.refusal.lines) note(line)
+    return { exitCode: 1 }
+  }
   noteHeldLeftOut(pkg, { note })
 
   const totalEntities =

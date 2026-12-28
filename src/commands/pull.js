@@ -4,7 +4,7 @@
  * The read-side mirror of `uniweb push`. The project's identity on a backend — its
  * site-content uuid, in that backend's section of `sync.json` — keys BOTH pull lanes
  * (the backend owns the site's `@uniweb/folder` and resolves it from the site-content
- * uuid, so the framework never holds a folder uuid). It GETs the two lanes and projects
+ * uuid, so no file names the folder). It GETs the two lanes and projects
  * the returned documents back to files via the framework's projection layer
  * (`@uniweb/build/uwx`):
  *
@@ -1131,6 +1131,10 @@ export async function pull(args = [], deps = {}) {
   let deleted = 0
   // The records the app removed, which this pull removes from the files (`recordsToProject`'s `prune`).
   let recordsRemoved = []
+  // Those the app gave another identifier, `[from, to]` each, whose files took it (`record-names.js`).
+  let recordsRenamed = []
+  // …and those it keeps in more places than the one a file can say (`collectHeldEntries`).
+  let placedAgain = []
   // The pages a pull does not write — a mount's, a folder-mode `.md` page given what its file cannot
   // hold, a route the files give two pages for (`@uniweb/build`'s `page-files.js`). Said, since an app
   // edit to one does not come back; each `.md` page with what it could not hold.
@@ -1526,6 +1530,11 @@ export async function pull(args = [], deps = {}) {
       })
       recordsRemoved = (report.removed || []).map((p) => relative(projDir, p).split(sep).join('/'))
       removed.push(...(report.removed || []))
+      // ⭐ A record given another identifier in the app: its file moved, as a renamed page's does.
+      recordsRenamed = report.renamed.map(({ from, to }) => [from, to].map((p) => relative(projDir, p).split(sep).join('/')))
+      wrote.push(...report.renamed.map(({ to }) => to))
+      removed.push(...report.renamed.map(({ from }) => from))
+      placedAgain = report.placedAgain
       // ⭐ THE FOLDER'S PLACEMENT IDENTITY, from the folder this pull took — as a push banks
       // it from the folder it sent. ⛔ Only a push banked it until 2026-09-25, so a copy that
       // had never pushed (every clone) sent its first folder with its placements uuid-less,
@@ -1859,7 +1868,7 @@ export async function pull(args = [], deps = {}) {
     // ⭐ The site-content items' versions REPLACE what this copy held: a pull is how it
     // sees the site, and a version kept for an item the site no longer has would be sent
     // again, asking the backend to delete it. The folder lane's are not kept — that lane
-    // is gated by its entity version. (Both were merged into one map until 2026-10-07.)
+    // is gated by its entity versions, the folder's among them (`readFolderTaken`). (Both were merged into one map until 2026-10-07.)
     if (pulledVersions && content && !content.notModified && !content.refused) {
       // ⭐ Held where the files cannot take the app's change: a page they cannot say, and each page of a
       // mount the pull could not write. ⛔ Until 2026-11-04 a mount's took the backend's version, and the
@@ -1890,6 +1899,16 @@ export async function pull(args = [], deps = {}) {
   // the file and pushing it, when it goes up as a new record.
   for (const p of recordsRemoved.slice(0, 12)) note(`  removed in the app: ${p}`)
   if (recordsRemoved.length > 12) note(`  … and ${recordsRemoved.length - 12} more`)
+  // Outside git, where no merge lists what it changed.
+  if (!repo) {
+    for (const [from, to] of recordsRenamed.slice(0, 12)) note(`  given another identifier in the app: ${from} → ${to}`)
+    if (recordsRenamed.length > 12) note(`  … and ${recordsRenamed.length - 12} more`)
+  }
+  // ⭐ Said, since the files show a record in one place where the app shows it in more (`collectHeldEntries`).
+  for (const { path, name, at } of placedAgain.slice(0, 12)) {
+    note(`  ${path || name}: the app also keeps it ${at ? `in ${at}` : 'at the top of the folder'}. folder.yml places a record once, so your files don't say so, and a push leaves it as it is.`)
+  }
+  if (placedAgain.length > 12) note(`  … and ${placedAgain.length - 12} more in several places`)
   // ⭐ Said, since it edits `site.yml`: the route is the mount's key there, and its local folder.
   if (!notTaken) {
     for (const { from, to } of mountRoutes) {

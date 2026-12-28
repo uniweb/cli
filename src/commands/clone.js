@@ -132,7 +132,7 @@ function unwrapScalar(v) {
  *  - name: a display name for the new project.
  *
  * No folder uuid is read: the site holds one identity (its site-content uuid), and
- * the folder is pulled by that same uuid — the framework never holds a folder uuid.
+ * the folder is pulled by that same uuid — no file names the folder.
  */
 export function extractCloneSeeds(document) {
   const info = document?.info || {}

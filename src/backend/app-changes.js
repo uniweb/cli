@@ -27,7 +27,7 @@
  * `pull.js` records beside `PULL_CACHE_VERSION`. Nothing here writes a file.
  */
 
-import { computeUnitHashes, documentSchema, indexFolder, readBackendState } from '@uniweb/build/uwx'
+import { collectFolderItemUuids, collectHeldEntries, computeUnitHashes, documentSchema, indexFolder, readBackendState } from '@uniweb/build/uwx'
 import {
   etagsHold,
   readPullCache,
@@ -35,7 +35,7 @@ import {
   readPullVersions,
   splitRecordsPull
 } from '../commands/pull.js'
-import { readBaseVersions, readUnitBases } from './site-sync.js'
+import { readBaseVersions, readFolderItemUuids, readFolderTaken, readUnitBases } from './site-sync.js'
 
 /**
  * @param {object} p
@@ -156,4 +156,48 @@ export function recordChanges(lane, { siteDir, origin, bases }) {
   const folder = Boolean(folderUuid && bases[folderUuid] && versions[folderUuid] && bases[folderUuid] !== versions[folderUuid])
   const moved = changed.length || added.length || removed || folder
   return { state: moved ? 'changed' : 'unchanged', changed: changed.sort(), added: added.sort(), removed, folder }
+}
+
+const SHOWN = 8
+const listed = (names) => names.slice(0, SHOWN).join(', ') + (names.length > SHOWN ? `, and ${names.length - SHOWN} more` : '')
+
+/**
+ * What changed among the site's records since this copy last took them, for a push the backend refused
+ * over it: each record added or changed there, how many are gone, and each one moved, renamed or shown in
+ * another place too, by its path in the site's folder. Best effort, like the refusal's account of the pages: with nothing read, `[]`.
+ *
+ * @returns {Promise<string[]>} the lines to say
+ */
+export async function explainStaleRecords({ client, siteDir }) {
+  const origin = client.origin
+  const siteUuid = readBackendState(siteDir, origin).site?.uuid
+  if (!siteUuid) return []
+  const lane = await readLane(() => client.pullFolder(siteUuid))
+  const { state, changed, added, removed, folder } = recordChanges(lane, { siteDir, origin, bases: readBaseVersions(siteDir, origin) })
+  if (state !== 'changed') return []
+  const banked = readFolderItemUuids(siteDir, origin)
+  const { folderDoc } = splitRecordsPull(lane.docs)
+  const moved = folder ? placesMoved(banked, folderDoc) : []
+  const known = new Set(readFolderTaken(siteDir, origin).heldEntries.map(({ entry }) => entry.$uuid))
+  const again = folder ? collectHeldEntries(folderDoc, banked).filter(({ entry }) => !known.has(entry.$uuid)) : []
+  const lines = [
+    ...(added.length ? [`Added there since: ${listed(added)}`] : []),
+    ...(changed.length ? [`Changed there since: ${listed(changed)}`] : []),
+    ...(removed ? [`Taken out of the site's folder there since: ${removed} record${removed === 1 ? '' : 's'}`] : []),
+    ...(moved.length ? [`Moved or renamed there since: ${listed(moved.map(([was, now]) => `${was} → ${now}`))}`] : []),
+    ...(again.length ? [`Shown in another place there since: ${listed(again.map(({ at, entry }) => `${entry.name} ${at ? `in ${at}` : 'at the top'}`))}`] : [])
+  ]
+  return lines.length ? lines : ["The site's folder changed there since: a record's label or tags, or its place among the others."]
+}
+
+// Each entry of the folder whose path is not the one this copy banked for it, once: what is in a moved
+// sub-folder moved with it.
+function placesMoved(banked, folderDoc) {
+  const was = new Map(Object.entries(banked).filter(([key]) => !key.startsWith('@')).map(([path, uuid]) => [uuid, path]))
+  const moved = Object.entries(collectFolderItemUuids(folderDoc, banked))
+    .filter(([path, uuid]) => !path.startsWith('@') && was.has(uuid) && was.get(uuid) !== path)
+    .map(([path, uuid]) => [was.get(uuid), path])
+    .sort(([a], [b]) => a.length - b.length)
+  const within = ([was, now], [topWas, topNow]) => was.startsWith(`${topWas}/`) && now === topNow + was.slice(topWas.length)
+  return moved.filter((entry, i) => !moved.slice(0, i).some((top) => within(entry, top)))
 }
