@@ -71,7 +71,7 @@ query(text, { schema: '@/person' })                                    // only p
 
 On a page that lists one type, search that type: the ten best results of the whole site can hold none of it.
 
-**The rest of the results.** `limit` is how many show at a time, 10 by default. While there are more, `next` isn't `null` and `more()` adds as many again: `{next && <button onClick={more}>…</button>}`. Without it, a visitor can't reach what the first ones leave out. Back finds the list as long as they had made it, once the same words are searched for, so keep the words in the address or in `usePageState`. A search server of your own gives the rest when it takes `offset` and answers with `next` (`authoring/search.md`).
+**The rest of the results.** `limit` is how many show at a time, 10 by default. While there are more, `next` isn't `null` and `more()` adds as many again: `{next && <button onClick={more}>…</button>}`. Without it, a visitor can't reach what the first ones leave out. Where the list scrolls in a box of its own, take the box back to its top as they type (`ref.current?.scrollTo(0, 0)`), or the next words' results show from wherever the last ones had been scrolled to. Back finds the list as long as they had made it, once the same words are searched for, so keep the words in the address or in `usePageState`. A search server of your own gives the rest when it takes `offset` and answers with `next` (`authoring/search.md`).
 
 Never hardcode a search endpoint in a component.
 
