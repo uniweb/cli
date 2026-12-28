@@ -48,7 +48,7 @@ site/
 | `scene` | a Scene Composition Format document | flat |
 | `overlay` | the words drawn over a picture, in the page's language (kit's `LabeledImage`) | flat; a block holds one, so `single: true` |
 
-The `@academic/<name>` types are for the entries people keep in an institution's own Uniweb, never for the records a site keeps: a professor's or a university's ordinary site uses the types above.
+The `@academic/<name>` types are for the entries people keep in an institution's own Uniweb, never for the records a site keeps: a professor's or a university's ordinary site uses the types above. A site that shows those entries, such as a university's research hub, has docs of its own: https://uniweb.io/docs/institutional-sites/overview.md
 
 Each type's fields, with what each is for: https://github.com/uniweb/schemas/tree/main/src/standard (`src/academic` for that set). A record holds only its type's fields: `uniweb validate` reports one the type lacks, a push refuses it, and a build notes it and leaves it out, so a component receives the same record on a static host and a hosted site. What a site says differently (a topic) goes in a field the type has (`tags`), or the type is not the one.
 
