@@ -60,16 +60,18 @@ services:
 
 With `provider: endpoint`, `endpoint:` is **required** (no default): `_search` resolves against the base path (`/` → `/_search`); an absolute URL points elsewhere. `search: true` asks a host for its own search; an endpoint of your own asks it to leave its off.
 
-**Results have one shape.** Always: `id`, `type` (`page` | `section` | `record`), `route`, `href`, `title`, `pageTitle`, `excerpt`, `snippetHtml`. Provider-optional (`null` when absent): `sectionId`, `anchor`, `description`, `component`, `snippetText`, `matches`, `group`, `item` (a record's fields). Guard optionals (`result.item?.image`). `snippetHtml` is HTML with `<mark>` — render through `SafeHtml`. A failing provider falls back to the local index when one exists, else returns no results with a console warning.
+**Results have one shape.** Always: `id`, `type` (`page` | `section` | `record`), `route`, `href`, `title`, `pageTitle`, `excerpt`, `snippetHtml`. Provider-optional (`null` when absent): `sectionId`, `anchor`, `description`, `component`, `snippetText`, `matches`, `group`, `item` (a record's fields). Guard optionals (`result.item?.image`). `snippetHtml` is HTML with `<mark>` — render through `SafeHtml`. A failing provider falls back to the local index when one exists, else there are no results and `error` is set.
 
 **Follow a result with `<Link to={result.href}>`.** `href` is a route with no language or base path in it, and `Link` adds both. Do the same for Enter by clicking the highlighted link: `window.location.href = result.href` or a bare `navigate(result.href)` sends a French reader to the English page, and the build says nothing. Where no `Link` can go, `resolveHref(href, website)` gives the whole address.
 
 ```jsx
-const { results, isLoading, query, isEnabled } = useSearch(website)   // `query` is a debounced function
+const { results, next, more, isLoading, query, isEnabled } = useSearch(website)   // `query` is a debounced function
 query(text, { schema: '@/person' })                                    // only people; or `route: '/docs'`, `type: 'page'`
 ```
 
 On a page that lists one type, search that type: the ten best results of the whole site can hold none of it.
+
+**The rest of the results.** `limit` is how many show at a time, 10 by default. While there are more, `next` isn't `null` and `more()` adds as many again: `{next && <button onClick={more}>…</button>}`. Without it, a visitor can't reach what the first ones leave out. Back finds the list as long as they had made it, once the same words are searched for, so keep the words in the address or in `usePageState`. A search server of your own gives the rest when it takes `offset` and answers with `next` (`authoring/search.md`).
 
 Never hardcode a search endpoint in a component.
 
