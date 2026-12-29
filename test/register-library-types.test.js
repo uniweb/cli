@@ -163,6 +163,15 @@ test('a refused library stops the release before the foundation, in the registry
   assert.match(run.output, /The foundation was not submitted/)
 })
 
+test('a type of its somebody else registers at the same moment stops the release, and running it again is said', async () => {
+  const run = await register({
+    library: () => json({ status: 409, title: 'Conflict', detail: 'unit 2 package plan@2 is already registered (immutable)', unit_id: '2', name: 'plan', version: '2' }, 409)
+  })
+  assert.equal(run.exitCode, 1, run.output)
+  assert.deepEqual(run.sent.map((s) => s.foundation), [false], 'the foundation is not submitted')
+  assert.match(run.output, /Someone registered @acme\/plan at the same moment\. Run the command again/)
+})
+
 test('another org\'s library, its types registered: the foundation is released against them as registered', async () => {
   const run = await register({
     library: () => json({ detail: 'not allowed' }, 403),

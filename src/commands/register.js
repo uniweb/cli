@@ -216,6 +216,9 @@ async function memberOfScope(res, scope, client) {
   return res.status === 401 ? null : belongsToScope(scope, await client.fetchOrgs().catch(() => null))
 }
 
+// A registry name without its scope: `member`, for `@acme/member` and for `member`.
+const bareName = (name) => String(name).split('/').pop()
+
 /**
  * Say why the registry refused a submission: a foundation's, a schemas package's, or a library's
  * registered before its foundation.
@@ -240,8 +243,9 @@ function sayRefused({ res, parsedBody, rawBody, scope, member, what }) {
       `  ${colors.dim}A member of ${scope} can release it. (The registry answered HTTP ${res.status}.)${colors.reset}`
     )
   } else {
+    // A 5xx is the registry's own trouble, a busy one's included: nothing here was refused.
     error(
-      `Registry rejected the submission: HTTP ${res.status} ${res.statusText}`
+      `${res.status >= 500 ? "The registry couldn't take the submission" : 'Registry rejected the submission'}: HTTP ${res.status} ${res.statusText}`
     )
   }
   if (member !== false && (res.status === 401 || res.status === 403)) {
@@ -271,6 +275,11 @@ function sayRefused({ res, parsedBody, rawBody, scope, member, what }) {
     }
   } else if (rawBody) {
     log(`  ${colors.dim}${rawBody.slice(0, 500)}${colors.reset}`)
+  }
+  // A 409 that names a version and isn't the foundation's own, which resumes: a type's, whose next
+  // version somebody else's registration took while this one ran.
+  if (res.status === 409 && parsedBody?.name && parsedBody.version !== undefined) {
+    log(`  Someone registered ${scope}/${bareName(parsedBody.name)} at the same moment. Run the command again: yours goes in after theirs.`)
   }
 }
 
@@ -1328,9 +1337,18 @@ async function runRegister(args = []) {
     // (`reason: "destructive_republish"`) — and until 2026-09-26 it was read as a
     // resume too: "already registered — resuming code delivery", then a 404 for a
     // version that was never registered, and the refusal's own sentence never shown.
+    // ⛔ So is a 409 whose `name` is a type this package declares: that type's version was
+    // taken, and this foundation's was never registered. Until 2026-12-29 it was read as a
+    // resume too. Two people who registered one type at the same moment met it, on a backend
+    // from before it made them take turns. The names are compared without their scope, which the
+    // answer leaves out for an org's: `{ unit_id, name: "member", version: "2" }`.
     // A body with no shape to read resumes, as it always did.
+    const aboutAType = !!parsedBody?.name && doc.entities.some((e) => e.name && bareName(e.name) === bareName(parsedBody.name))
     const isDuplicate =
-      !standalone && res.status === 409 && (!parsedBody || typeof parsedBody !== 'object' || parsedBody.version !== undefined)
+      !standalone &&
+      res.status === 409 &&
+      !aboutAType &&
+      (!parsedBody || typeof parsedBody !== 'object' || parsedBody.version !== undefined)
     if (isDuplicate) {
       alreadyRegistered = true
       info(
