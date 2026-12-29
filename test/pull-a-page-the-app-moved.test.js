@@ -140,6 +140,37 @@ test('⭐ the other way round: a section the owner adds is on the page the devel
   assert.deepEqual(be.sections('company'), ['intro', 'more', 'quote'])
 })
 
+test('⭐ a page its owner deleted is gone, and stays gone, whatever the system left in its directory', { timeout: 120_000 }, async () => {
+  const { repo, site, be, files, pullNow, pushNow, line } = await inHand()
+  writeFileSync(join(repo, '.gitignore'), '.uniweb\nnode_modules\n.DS_Store\n')
+  commitAll(repo, 'no Finder files')
+  w(site, 'pages/contact/.DS_Store', 'x')
+  be.remove(be.page('contact'))
+  await pullNow()
+  assert.equal(files().some((f) => f.startsWith('contact/')), false)
+  line()
+  commitAll(repo, 'a line')
+  await pushNow()
+  assert.equal(be.outline(), 'about home')
+})
+
+test('⭐ …and one the developer has added to: the pull says what is theirs, and stops there', { timeout: 120_000 }, async () => {
+  const { repo, site, be, files, pullNow, pushNow, pull } = await inHand()
+  w(site, 'pages/contact/map.md', THIRD)
+  commitAll(repo, 'a map')
+  w(site, 'pages/contact/_draft.md', 'Not ready.\n')
+  be.remove(be.page('contact'))
+  const { exitCode, output } = await runVerb(site, pull, [], be.opts)
+  assert.equal(exitCode, 1, output)
+  assert.match(output, /The app deleted a page whose directory still holds 2 file\(s\) of yours:\n.*pages\/contact\/_draft\.md.*\n.*pages\/contact\/map\.md/)
+  assert.deepEqual(files('pages/contact'), ['contact/_draft.md', 'contact/map.md'])
+  // They keep it, knowing: the next pull has nothing more to say, and a push makes the page.
+  await pullNow()
+  commitAll(repo, 'keep it')
+  await pushNow()
+  assert.equal(be.outline(), 'about contact home')
+})
+
 test('CONTROL — a page nobody moved keeps what git does not hold', { timeout: 120_000 }, async () => {
   const { site, be, files, status, pullNow } = await inHand()
   w(site, 'pages/about/_draft.md', 'Not ready.\n')

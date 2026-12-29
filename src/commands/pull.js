@@ -64,12 +64,13 @@
  */
 
 import {
-  readFileSync,
-  writeFileSync,
+  existsSync,
   mkdirSync,
-  rmSync,
+  readFileSync,
   readdirSync,
-  statSync
+  rmSync,
+  statSync,
+  writeFileSync
 } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
 import { join, dirname, relative, resolve, posix, sep } from 'node:path'
@@ -141,6 +142,7 @@ import {
   takeSyncPoint,
   strayFiles,
   bringStrays,
+  clearRemovedPages,
   snapshotFiles,
   changedInFiles,
   filesDifferFrom,
@@ -1387,8 +1389,9 @@ export async function pull(args = [], deps = {}) {
   // A `blueprint.yml` the pull left as it was, and why (`@uniweb/build/uwx`, `writePulledBlueprint`).
   let blueprintKept = null
   // In a repository, each page's directory the app moved, by its path in the project: what git doesn't hold
-  // follows it once the merge is made (`strayFiles`).
+  // follows it once the merge is made (`strayFiles`). And each one a page is no longer in (`clearRemovedPages`).
   let movedPages = []
+  let removedPages = []
   // What the files say more of than the backend holds, with nothing changed there: written as they say it.
   let own = null
   try {
@@ -1481,7 +1484,11 @@ export async function pull(args = [], deps = {}) {
         priorItems,
         priorQueries
       })
-      if (standIn) movedPages = report.renamed.map(({ from, to }) => ({ from: standIn.inProject(from), to: standIn.inProject(to) }))
+      if (standIn) {
+        movedPages = report.renamed.map(({ from, to }) => ({ from: standIn.inProject(from), to: standIn.inProject(to) }))
+        // Another page may have the directory by now.
+        removedPages = report.pagesRemoved.filter((p) => !existsSync(p)).map(standIn.inProject)
+      }
       wrote.push(...report.pages, ...report.sections, ...report.layout)
       removed.push(
         ...(report.deleted || []),
@@ -1846,6 +1853,9 @@ export async function pull(args = [], deps = {}) {
           const said = (paths) => paths.map((p) => relative(siteDir, p).split(sep).join('/')).filter((p) => !posix.basename(p).startsWith('.'))
           merge.changed.push(...said(brought).map((p) => ['R', p]))
           merge.leftBehind = said(left)
+          const inConflict = merge.conflicted.map((p) => join(repo.top, p))
+          merge.stillThere = clearRemovedPages(removedPages.filter((dir) => !inConflict.some((p) => p.startsWith(dir + sep))))
+            .map((p) => relative(siteDir, p).split(sep).join('/'))
         }
       }
       // ⭐ What this pull wrote where the repository ignores it travels in no commit — media
@@ -2023,6 +2033,14 @@ export async function pull(args = [], deps = {}) {
       for (const line of merge.namedTwice) note(`  ${line}`)
       note('A number orders a section and never names it, so each pair is one section. Keep one file of each, then `git commit`.')
     }
+    // ⛔ A PAGE ITS OWNER DELETED COMES BACK WITH WHAT IS LEFT IN ITS DIRECTORY, and git sees no conflict in a
+    // file one side added to a directory the other removed.
+    if (merge.stillThere?.length) {
+      error(`The app deleted a page whose directory still holds ${merge.stillThere.length} file(s) of yours:`)
+      for (const p of merge.stillThere.slice(0, 12)) note(`  ${p}`)
+      if (merge.stillThere.length > 12) note(`  … and ${merge.stillThere.length - 12} more`)
+      note('Every directory under pages/ is a page, so the next push would make a new one of it. Move or delete it — or push, to bring the page back with what is there.')
+    }
     if (merge.conflicted.length) {
       error(`${merge.conflicted.length} file(s) have conflicts to resolve:`)
       for (const f of merge.conflicted) note(`  ${f}`)
@@ -2091,7 +2109,7 @@ export async function pull(args = [], deps = {}) {
   // all in the files — a chained push must not go on as if it were. And a merge that
   // could not be made took nothing.
   return {
-    exitCode: merge.conflicted.length || merge.namedTwice?.length || recordsNotPlaced || notTaken ? 1 : 0,
+    exitCode: merge.conflicted.length || merge.namedTwice?.length || merge.stillThere?.length || recordsNotPlaced || notTaken ? 1 : 0,
     merge
   }
 }

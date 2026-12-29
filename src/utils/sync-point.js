@@ -975,6 +975,34 @@ export function bringStrays(strays) {
   return { brought, left }
 }
 
+// What a system writes in a directory for itself.
+const SYSTEM_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
+
+/**
+ * ⭐ A PAGE THE PULL TOOK OUT LEAVES NO DIRECTORY: under `pages/` one is a page, so the next push would make a new
+ * page of what a merge leaves in it. One holding only what the system wrote there is removed.
+ *
+ * ⛔ Until 2026-12-29 a `.DS_Store` was enough: a page its owner had deleted came back at the next push, empty,
+ * and nothing said why.
+ *
+ * @param {string[]} dirs - each directory a page is no longer in
+ * @returns {string[]} the files in them that are someone's own: committed here since the last sync, or that git
+ *   doesn't hold
+ */
+export function clearRemovedPages(dirs) {
+  const own = []
+  for (const dir of dirs) {
+    if (!isDirectory(dir)) continue
+    const files = filesUnder(dir).filter((path) => !SYSTEM_FILES.has(basename(path)))
+    if (files.length) own.push(...files)
+    else rmSync(dir, { recursive: true, force: true })
+  }
+  return own
+}
+
+const filesUnder = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : [join(dir, e.name)]))
+
 // A file to another path, which may be on another disk: a mounted folder's.
 function moveFile(from, to) {
   try {
