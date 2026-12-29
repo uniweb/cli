@@ -106,6 +106,28 @@ test('⭐ a developer who deletes a page the owner has since moved is refused, a
   assert.equal((await run(pull)).exitCode, 1, 'moved there and deleted here: git asks')
 })
 
+test('⭐ each puts one under the other, a section or a page: refused, and told so', { timeout: 120_000 }, async () => {
+  const sections = await arranged()
+  const home = sections.be.page('home').item
+  const [intro, more] = home.page_sections
+  home.page_sections = [more]
+  more.$children = [intro]
+  w(sections.site, 'pages/home/page.yml', 'title: home\nsections:\n  - intro:\n      - more\n')
+  const ring = await sections.run(sections.push)
+  assert.equal(ring.exitCode, 1, ring.output)
+  assert.match(ring.output, /pages\/home\/(intro|more)\.md and pages\/home\/(intro|more)\.md were each put under the other\./)
+  assert.deepEqual(sections.be.sections('home'), ['more'], 'the owner’s arrangement stands')
+
+  // A page the developer moves goes up as a new one, so what the owner put under it has nowhere to be.
+  const { be, run, push, order, movePage } = await arranged()
+  be.putUnder('contact', 'press')
+  movePage('press', 'contact/press')
+  order('home', 'about', 'contact')
+  const r = await run(push)
+  await refused(r, be, 'home about(team jobs) press(contact)')
+  assert.match(r.output, /pages\/contact was put under pages\/press on the site, and pages\/press is no longer in your files\./)
+})
+
 test('⭐ moved in the files and not pushed, then a pull: the move is still the developer’s, and lands', { timeout: 120_000 }, async () => {
   const { be, did, pull, push, order, read } = await arranged()
   order('home', 'press', 'about', 'contact')
