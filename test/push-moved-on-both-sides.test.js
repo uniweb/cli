@@ -44,7 +44,8 @@ test('⭐ both rearranged one list: refused and told so, and once a pull is sett
   order('home', 'press', 'about', 'contact')
   const r = await run(push)
   await refused(r, be, 'contact home about(team jobs) press')
-  assert.match(r.output, /You and someone else both rearranged the top-level pages\./)
+  assert.match(r.output, /The top-level pages are in one order on the site, and in another in your files\./)
+  assert.match(r.output, /Moved on both sides: the order of the top-level pages/)
   assert.doesNotMatch(r.output, /merge cleanly/)
 
   assert.equal((await run(pull)).exitCode, 1, 'git stops on the one list')
@@ -78,6 +79,57 @@ test('the owner adds a page to a list the developer reorders: it stays after the
   await did(push)
   await editAndPush()
   assert.equal(be.outline(), 'home news press about(team jobs) contact')
+})
+
+test('⭐ a page a teammate’s commit brought, which the owner has moved: refused, the move said to be the owner’s, and a pull settles it', { timeout: 120_000 }, async () => {
+  const withTheirPage = async () => {
+    const copy = await arranged()
+    await copy.asTeammate(async () => {
+      copy.newPage('faq')
+      copy.order('home', 'about', 'faq', 'contact', 'press')
+      await copy.did(copy.push)
+    })
+    return copy
+  }
+  const same = await withTheirPage()
+  same.be.putUnder('press', 'about')
+  assert.equal((await same.editAndPush()).exitCode, 0, 'control: where the two have it alike, it stays')
+  assert.equal(same.be.outline(), 'home about(team jobs press) faq contact')
+
+  for (const [move, why, whose, stands] of [
+    [(be) => be.putAtTop('faq', 0), /The top-level pages are in one order on the site, and in another in your files\./, /Moved upstream[^\n]*the order of the top-level pages/, 'faq home about(team jobs) contact press'],
+    [(be) => be.putUnder('faq', 'about'), /pages\/faq was put in two places: under pages\/about on the site, and at the top level in your files\./, /Moved upstream[^\n]*pages\/faq, now under pages\/about/, 'home about(team jobs faq) contact press']
+  ]) {
+    const { be, did, pull, push, editAndPush } = await withTheirPage()
+    move(be)
+    const r = await editAndPush()
+    await refused(r, be, stands)
+    assert.match(r.output, why)
+    assert.match(r.output, whose)
+    await did(pull)
+    await did(push)
+    assert.equal(be.outline(), stands)
+  }
+})
+
+test('⭐ what the developer adds to a page the owner deleted: refused and told why, and a pull leaves it in the files', { timeout: 120_000 }, async () => {
+  for (const [add, kept] of [
+    [({ newPage }) => newPage('contact/faq'), 'pages/contact/faq/intro.md'],
+    [({ site }) => {
+      w(site, 'pages/contact/page.yml', 'title: contact\nsections: [intro, more, map]\n')
+      w(site, 'pages/contact/map.md', '---\ntype: Section\n---\n\n# Where we are\n')
+    }, 'pages/contact/map.md']
+  ]) {
+    const copy = await arranged()
+    const { be, run, pull, push, has } = copy
+    be.remove(be.page('contact'))
+    add(copy)
+    const r = await run(push)
+    await refused(r, be, 'home about(team jobs) press')
+    assert.match(r.output, /Something new sits under pages\/contact in your files, and someone else has removed pages\/contact\./)
+    await run(pull)
+    assert.ok(has(kept), kept)
+  }
 })
 
 test('⭐ a developer who deletes the page the owner has put another under is refused, and told which', { timeout: 120_000 }, async () => {

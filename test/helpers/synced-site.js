@@ -10,14 +10,16 @@
  *   - WHERE IT SITS is judged against the arrangement the push states (`base_arrangement`), with
  *     `judgesPosition`: what an item is under, and the order of each list over the items both sides still have
  *     in it. Only the files moved it: the push's. Only the site did: the site's. Both, differently: refused,
- *     each clash named in `stale_places`. Without `judgesPosition`, or from a push that states no arrangement,
- *     the push's position is written over the site's.
+ *     each clash named in `stale_places`. An item the arrangement does not name, such as one a teammate's commit
+ *     brought, is refused where the two have it differently, since nothing says who moved it. What the push
+ *     creates is never named in a refusal: it has no `$uuid` yet. Without `judgesPosition`, or from a push that
+ *     states no arrangement, the push's position is written over the site's.
  *   - WITH `--force`, which states neither a version nor an arrangement, the push's copy of everything is
  *     written and what it leaves out goes. One the site no longer holds is refused all the same (measured on a
  *     local backend, 2026-12-29).
  *
  * It answers a refusal before it writes anything, and hands a document back as the real one does: a list with
- * nothing in it is left out.
+ * nothing in it is left out, and a pull names the commit the last push was made from (`x-uniweb-source`).
  */
 
 import assert from 'node:assert/strict'
@@ -78,17 +80,21 @@ function listsOf(doc) {
   return out
 }
 
-/** Where each of `alive` goes, judged three ways, and every clash. `push`, `site`, `base`: as `listsOf` gives them. */
-function arrange({ push, site, base, alive, sectionOf }) {
+/**
+ * Where each of `alive` goes, judged three ways, and every clash. `push`, `site`, `base`: as `listsOf` gives them;
+ * `created`, whether an item is new in this push.
+ */
+function arrange({ push, site, base, alive, sectionOf, created }) {
   const placeIn = (lists) => new Map(Object.entries(lists).flatMap(([at, uuids]) => uuids.map((u) => [u, at])))
   const [p, s, b] = [push, site, base].map(placeIn)
   const places = []
-  const clash = (why, items, parent) => places.push({ why, section: sectionOf(items[0]), parent, items })
+  const clash = (why, items, parent) =>
+    places.push({ why, section: sectionOf(items[0]), parent, items: items.filter((u) => !created(u)) })
   const to = new Map()
   for (const u of alive) {
     if (!s.has(u)) to.set(u, p.get(u))
     else if (!p.has(u)) to.set(u, s.get(u))
-    else if (!b.has(u) || p.get(u) === s.get(u) || s.get(u) === b.get(u)) to.set(u, p.get(u))
+    else if (p.get(u) === s.get(u) || s.get(u) === b.get(u)) to.set(u, p.get(u))
     else {
       if (p.get(u) !== b.get(u)) clash('moved', [u], parentOf(s.get(u)))
       to.set(u, s.get(u))
@@ -96,11 +102,12 @@ function arrange({ push, site, base, alive, sectionOf }) {
   }
   for (const [u, at] of s) if (!alive.has(u) && !p.has(u) && b.has(u) && b.get(u) !== at) clash('moved', [u], parentOf(at))
   const rings = new Set()
+  const orphans = new Map()
   for (const u of alive) {
     const path = [u]
     for (let up = parentOf(to.get(u)); up; up = parentOf(to.get(up))) {
       if (!alive.has(up)) {
-        if (path.length === 1) clash('deleted', [u], up)
+        if (path.length === 1) orphans.set(up, [...(orphans.get(up) ?? []), u])
         break
       }
       if (path.includes(up)) {
@@ -113,15 +120,22 @@ function arrange({ push, site, base, alive, sectionOf }) {
       path.push(up)
     }
   }
+  for (const [up, items] of orphans) clash('deleted', items, up)
   const lists = {}
   for (const at of new Set(to.values())) {
     const here = (list) => (list[at] || []).filter((u) => to.get(u) === at)
     const [ours, theirs] = [here(push), here(site)]
-    const common = ours.filter((u) => theirs.includes(u) && (base[at] || []).includes(u))
+    const shared = ours.filter((u) => theirs.includes(u))
+    const common = shared.filter((u) => (base[at] || []).includes(u))
     const order = (list) => list.filter((u) => common.includes(u)).join()
     const was = order(base[at] || [])
     const pushs = order(ours) !== was && (order(theirs) === was || order(theirs) === order(ours))
-    if (order(ours) !== was && !pushs) clash('order', theirs.filter((u) => common.includes(u)), parentOf(at))
+    const followed = (list) => {
+      const both = list.filter((u) => shared.includes(u))
+      return (u) => both[both.indexOf(u) - 1]
+    }
+    const unsure = shared.some((u) => !common.includes(u) && followed(ours)(u) !== followed(theirs)(u))
+    if (unsure || (order(ours) !== was && !pushs)) clash('order', theirs.filter((u) => shared.includes(u)), parentOf(at))
     const [line, rest] = pushs ? [[...ours], theirs] : [[...theirs], ours]
     // One the other side has: after the one it follows there, and first when it follows none.
     rest.forEach((u, i) => {
@@ -154,8 +168,8 @@ export async function siteBackend(site, { judgesPosition = false, answers = () =
   doc.$uuid = 'SITE'
   doc.info.$uuid = 'INFO'
   if (doc.settings) doc.settings.$uuid = 'SETTINGS'
-  /** `entries`: the manifest entry of each push, as it arrived. */
-  const state = { doc, pushes: 0, entries: [] }
+  /** `entries`: the manifest entry of each push, as it arrived; `source`, the commit the last one taken named. */
+  const state = { doc, pushes: 0, entries: [], source: null }
 
   const versions = () => Object.fromEntries([...itemsOf(state.doc)].map(([uuid, { item }]) => [uuid, versionOf(item)]))
   // The site's own version: one for one content, whether a pull or a push hands it out.
@@ -168,10 +182,10 @@ export async function siteBackend(site, { judgesPosition = false, answers = () =
       { name: 'manifest.json', data: Buffer.from(JSON.stringify({ format: 'uwx/1', entries: [entry] })) },
       { name: 'entities/SITE.json', data: Buffer.from(JSON.stringify(asSent(state.doc))) }
     ]
-    return new Response(createZip(members), { status: 200, headers: { etag } })
+    return new Response(createZip(members), { status: 200, headers: { etag, ...(state.source ? { 'x-uniweb-source': state.source } : {}) } })
   }
 
-  const take = (body) => {
+  const take = (body, source) => {
     const zip = readZip(Buffer.from(body))
     const entry = JSON.parse(zip.get('manifest.json').toString('utf8')).entries[0]
     const sent = JSON.parse(zip.get(entry.file).toString('utf8'))
@@ -229,7 +243,8 @@ export async function siteBackend(site, { judgesPosition = false, answers = () =
       site: listsOf(state.doc),
       base: stated ? listsOf(entry.base_arrangement) : listsOf(state.doc),
       alive,
-      sectionOf
+      sectionOf,
+      created: (uuid) => pushed.has(uuid) && !known.has(uuid)
     })
     if (unknown.length) return conflict({ title: 'This push would bring back items removed on the site', reason: 'unknown_uuid', item_uuids: unknown })
     if (stale.length || (stated && places.length)) {
@@ -251,6 +266,7 @@ export async function siteBackend(site, { judgesPosition = false, answers = () =
       if (keep.has(uuid)) next[key] = { ...clone(says(keep.get(uuid))), $uuid: uuid }
     }
     state.doc = next
+    state.source = source ?? null
     state.pushes++
     return jsonOf({ report: { finalized: [{ index: 0, uuid: 'SITE', changed: true, version: siteVersion(), item_versions: versions(), document: asSent(state.doc) }] } })
   }
@@ -258,7 +274,7 @@ export async function siteBackend(site, { judgesPosition = false, answers = () =
   const respond = (url, init) => {
     if (url.endsWith('/dev/config')) return jsonOf({})
     if (url.includes('/dev/site/content/pull/SITE')) return archive(init)
-    if (url.includes('/dev/site/content/push/SITE')) return take(init.body)
+    if (url.includes('/dev/site/content/push/SITE')) return take(init.body, new Headers(init.headers).get('x-uniweb-source'))
     return answers(url) ?? jsonOf(null, 404)
   }
 
@@ -361,6 +377,13 @@ export async function syncedSite({ inGit = true, siteYml, pages = ['home', 'abou
       return run(push)
     },
     newPage,
+    /** What `work` commits and pushes reaches this copy through git alone, as a teammate's does: its own record of the last sync stays. */
+    asTeammate: async (work) => {
+      const record = join(site, '.uniweb', 'backend-cache.json')
+      const mine = readFileSync(record)
+      await work()
+      writeFileSync(record, mine)
+    },
     /** The developer moves a page's folder. */
     movePage: (from, to) => {
       mkdirSync(dirname(join(site, 'pages', to)), { recursive: true })
