@@ -56,6 +56,15 @@ import {
   collectFolderRecordTypes,
   collectQueryUuids,
   siteItemsByKey,
+  stampUnitUuids,
+  arrangementOf,
+  movesBetween,
+  pairedPaths,
+  underOurPaths,
+  unitNames,
+  nameMoves,
+  describeMoves,
+  describeStalePlaces,
   sameServiceRow,
   heldServices,
   readBackendState,
@@ -174,20 +183,21 @@ function entityDocsFromUwx(buf) {
  *
  * @returns {string[]} lines to print, or [] when nothing useful can be said.
  */
-async function explainStaleSiteContent({ client, siteDir, localBuffer, uuid }) {
+async function explainStaleSiteContent({ client, siteDir, localBuffer, uuid, places = null }) {
+  const label = (unit) => unitFilesOf(siteDir, unit)[0] ?? unit
+  const localDoc = entityDocFromUwx(localBuffer)
+  // Where something sits, as the refusal names each clash (`stale_places`): the backend's own reason, so
+  // it is said whether or not its document can be read.
+  const uuids = readItemUuids(siteDir, client.origin)
+  const clashes = (remoteDoc) => (localDoc ? describeStalePlaces(places, { ours: localDoc, theirs: remoteDoc, uuids }, { label }) : [])
   try {
-    if (!uuid) return []
+    if (!uuid) return clashes(null)
     const res = await client.pullSiteContent(uuid)
-    if (!res?.ok) return []
-    const remoteDoc = entityDocFromUwx(Buffer.from(await res.arrayBuffer()))
-    const localDoc = entityDocFromUwx(localBuffer)
-    if (!remoteDoc || !localDoc) return []
-    return describeSiteDiff(
-      diffSiteUnits(localDoc, remoteDoc, readUnitBases(siteDir, client.origin)),
-      { label: (unit) => unitFilesOf(siteDir, unit)[0] ?? unit }
-    )
+    const remoteDoc = res?.ok ? entityDocFromUwx(Buffer.from(await res.arrayBuffer())) : null
+    if (!remoteDoc || !localDoc) return clashes(null)
+    return [...clashes(remoteDoc), ...describeSiteDiff(diffSiteUnits(localDoc, remoteDoc, { ...readUnitBases(siteDir, client.origin), uuids }), { label })]
   } catch {
-    return []
+    return clashes(null)
   }
 }
 
@@ -295,6 +305,11 @@ function writtenAsSent(sent, written) {
  *     our files still have it (a unit of it is `removed`);
  *   - an item we held, and did not send, that it no longer holds → none: the push deleted it.
  *
+ * ⭐ An item is found in the backend's copy BY ITS `$uuid`, wherever it sits there (`pairedPaths`). A push
+ * can land a developer's words on a page and leave it where the site's owner moved it, so the two copies
+ * have it at different paths. ⛔ Until 2026-12-28 units were paired by path: a page renamed in the app kept
+ * none of its sections' new versions here, and a second push of one was refused as changed by both.
+ *
  * ⭐ ONLY A PULL TAKES THE SITE'S CHANGES INTO THE FILES, so an answer is never read as if it had
  * [Diego, 2026-11-12: a removal in the app is the owner's edit]. Two ways it was, until 2026-12-28, and
  * both undid the owner's work on the SECOND push, exit 0 (measured on a local backend, with the released
@@ -326,36 +341,40 @@ function writtenAsSent(sent, written) {
  * @param {Set<string>|null} [p.unchanged] - the items this push stated as this copy last synced them,
  *   by key (`statedAsLastSynced`)
  * @returns {{ version: string|null, itemVersions: Object<string,string>|null,
- *   held: string[], kept: string[], foreign: string[], removed: string[] }} `itemVersions`: the versions
+ *   held: string[], kept: string[], foreign: string[], removed: string[] }} `version`: the entity's, or
+ *   null where the site has something this copy lacks; `itemVersions`: the versions
  *   this copy now holds, or null to leave them as they were; `held`: units the backend
  *   holds as we sent them; `kept`: units it kept someone else's content for;
  *   `foreign`: units it holds that we did not send; `removed`: units we sent that the site no
- *   longer holds. All paths.
+ *   longer holds. All paths, ours but for `foreign`.
  */
 export function heldTokens({ sent, written, version = null, itemVersions = null, held: before = {}, unchanged = null }) {
   if (!sent || !written) return { version, itemVersions: null, held: [], kept: [], foreign: [], removed: [] }
   const prior = before && typeof before === 'object' ? before : {}
   const ours = siteItemsByKey(sent)
   const theirs = siteItemsByKey(written)
+  const paths = pairedPaths(sent, written)
   const same = (key, a, b) =>
     key.startsWith('services:') ? sameServiceRow(a, b) : writtenAsSent(a, b) || writtenAsSent(cleanedRecord(a), b)
   const held = []
   const kept = []
   const foreign = []
   const items = {}
-  for (const [key, item] of theirs) {
+  for (const [theirKey, item] of theirs) {
     if (!item.uuid) continue
-    const unit = key.startsWith('unit:') ? key.slice('unit:'.length) : null
+    const there = theirKey.startsWith('unit:') ? theirKey.slice('unit:'.length) : null
+    const unit = there === null ? null : paths.get(there)
+    const key = there === null ? theirKey : `unit:${unit}`
     const mine = ours.get(key)
     const now = itemVersions?.[item.uuid]
-    const movedThere = Boolean(unchanged?.has(key) && prior[item.uuid] && now && now !== prior[item.uuid])
-    if (mine && !movedThere && same(key, mine.record, item.record)) {
+    const changedThere = Boolean(unchanged?.has(key) && prior[item.uuid] && now && now !== prior[item.uuid])
+    if (mine && !changedThere && same(key, mine.record, item.record)) {
       if (unit) held.push(unit)
       const token = itemVersions?.[item.uuid] ?? prior[item.uuid]
       if (token) items[item.uuid] = token
       continue
     }
-    if (unit) (mine ? kept : foreign).push(unit)
+    if (there !== null) (mine ? kept : foreign).push(mine ? unit : there)
     if (prior[item.uuid]) items[item.uuid] = prior[item.uuid]
   }
   // By `$uuid`, since a page renamed or moved there is under another key and still held.
@@ -366,8 +385,12 @@ export function heldTokens({ sent, written, version = null, itemVersions = null,
     if (prior[uuid]) items[uuid] = prior[uuid]
     if (key.startsWith('unit:')) removed.push(key.slice('unit:'.length))
   }
+  // The site's own version says "this copy holds all of it", each page and section where the site has it
+  // included. ⛔ Until 2026-12-28 it was banked over a unit kept for someone else, and outside git
+  // `uniweb status` then said nothing had changed there.
+  const behind = kept.length > 0 || movesBetween(arrangementOf(sent), arrangementOf(written)).length > 0
   return {
-    version: foreign.length || removed.length ? null : version,
+    version: foreign.length || removed.length || (itemVersions && behind) ? null : version,
     itemVersions: itemVersions ? items : null,
     held: held.sort(),
     kept: kept.sort(),
@@ -390,6 +413,30 @@ export function statedAsLastSynced(doc, bases) {
   for (const [path, hash] of Object.entries(computeUnitHashes(doc))) if (bases.local[path] === hash) out.add(`unit:${path}`)
   for (const [key, hash] of Object.entries(itemHashes(doc))) if (bases.items[key] === hash) out.add(key)
   return out
+}
+
+/**
+ * The document a push sent, as the backend took it: each item it created with the `$uuid` it was given,
+ * found where it was sent (`pairedPaths`). A copy; with no answer, the document as sent.
+ */
+function withIdentity(sent, written) {
+  const stated = structuredClone(sent)
+  if (!written) return stated
+  const uuids = collectUnitUuids(written)
+  const ours = {}
+  for (const [there, path] of pairedPaths(sent, written)) if (uuids[there]) ours[path] = uuids[there]
+  stampUnitUuids(stated, ours)
+  return stated
+}
+
+/**
+ * What the site has elsewhere than the push stated it, in words: once a push has landed, each is a page
+ * or a section someone moved there and the push left alone.
+ */
+function movedApart(stated, written, { label }) {
+  if (!stated || !written) return []
+  const moves = movesBetween(arrangementOf(stated), arrangementOf(written))
+  return describeMoves(nameMoves(moves, unitNames(stated, written)), { label })
 }
 
 /**
@@ -1654,13 +1701,35 @@ export function writeItemUuids(siteDir, backend, map) {
  * (`heldTokens`), the next push states it as the last did, and the deletion stands; a pull, which takes it
  * out of the files, passes none. ⛔ From 2026-11-13 to 2026-12-28 it left the map after a push too, and
  * the next one sent the files' copy with no `$uuid`: a new page, where the owner had deleted it.
+ *
+ * ⭐ And a unit they state is named by the path they have it at, wherever the backend has it
+ * (`pairedPaths`): a section added to a page the app has moved is at another path there, and named by that
+ * one alone it would go up again as new at the next push.
  */
 export function writeItemUuidsFrom(siteDir, backend, doc, { stated = null } = {}) {
-  const now = collectUnitUuids(doc)
+  const now = stated ? underOurPaths(collectUnitUuids(doc), pairedPaths(stated, doc)) : collectUnitUuids(doc)
   if (!Object.keys(now).length) return
   const held = new Set([...Object.values(now), ...(stated ? Object.values(collectUnitUuids(stated)) : [])])
   const kept = Object.entries(readItemUuids(siteDir, backend)).filter(([, uuid]) => held.has(uuid))
   setBackendMap(siteDir, backend, 'items', { ...Object.fromEntries(kept), ...now })
+}
+
+/**
+ * ⭐ AN ITEM IS NAMED ONCE, WHERE THE FILES HAVE IT. A page the app moved is named, while a pull writes it, by
+ * its old path beside its new one (`writeItemUuidsFrom`), and only one a pull held stays at the old one. So
+ * an item named at several keeps those the files had it at when this copy last synced.
+ *
+ * ⛔ Until 2026-12-28 the old path stayed for good, and a new page made there took the moved page's `$uuid`
+ * beside it. Every push from then on was refused, `400`, "contains the same item uuid … twice", with
+ * nothing but an edit of `sync.json` to end it (measured on a local backend, with uniweb 1.44.24). So a push
+ * puts such a copy right too, before it reads the map.
+ */
+export function nameItemsWhereTheyAre(siteDir, backend) {
+  const items = readItemUuids(siteDir, backend)
+  const files = new Set([...Object.keys(readUnitBases(siteDir, backend).local), ...Object.keys(readHeldUnits(siteDir, backend))])
+  const placed = new Set(Object.entries(items).filter(([path]) => files.has(path)).map(([, uuid]) => uuid))
+  const kept = Object.entries(items).filter(([path, uuid]) => files.has(path) || !placed.has(uuid))
+  if (kept.length < Object.keys(items).length) setBackendMap(siteDir, backend, 'items', Object.fromEntries(kept))
 }
 
 /**
@@ -2137,6 +2206,7 @@ export function refuseUnsendableRecords(refusals, { error, note }) {
  * @returns {Promise<Object<string,string>>} the map (possibly empty)
  */
 export async function ensureItemUuids({ client, siteDir, note }) {
+  nameItemsWhereTheyAre(siteDir, client.origin)
   const cached = readItemUuids(siteDir, client.origin)
   if (Object.keys(cached).length) return cached
   const harvested = await storedItemUuids({ client, siteDir })
@@ -2188,9 +2258,11 @@ export async function recoverItemUuids({ client, siteDir, note }) {
   const cached = readItemUuids(siteDir, client.origin)
   const harvested = await storedItemUuids({ client, siteDir })
   if (!harvested) return 0
-  const missing = Object.keys(harvested).filter((path) => !cached[path])
+  // One this copy names at another path is a page the app moved: named already, where the files have it.
+  const held = new Set(Object.values(cached))
+  const missing = Object.entries(harvested).filter(([path, uuid]) => !cached[path] && !held.has(uuid))
   if (!missing.length) return 0
-  writeItemUuids(siteDir, client.origin, { ...harvested, ...cached })
+  writeItemUuids(siteDir, client.origin, Object.fromEntries(missing))
   note?.(`Recovered identity for ${missing.length} item(s) from the backend.`)
   return missing.length
 }
@@ -2264,12 +2336,18 @@ export async function keepTranslationsOfEdits({ client, siteDir, pkg, note }) {
 
 /**
  * What each item of the site hashed to at the last sync: `local`, each unit as the files said it, and
- * `remote`, as the backend held it, both by the unit's path; and `items`, the settings, queries, services
- * and extensions as the files said them, by key (`itemHashes`).
+ * `remote`, as the backend held it, both by the unit's path in the files; and `items`, the settings,
+ * queries, services and extensions as the files said them, by key (`itemHashes`).
+ *
+ * ⭐ And `arrangement`, where the files had each page and section then (`arrangementOf`), or null in a copy
+ * that has not synced since 2026-12-28. ⭐ THE FILES', NEVER THE BACKEND'S: a push that leaves a page where
+ * the site's owner put it moves nothing here, so until a pull the files still have it where they did, and
+ * the next push must read that as nobody here having moved it. Banked from the backend's answer it would
+ * read as the developer's move, and undo the owner's.
  */
 export function readUnitBases(siteDir, backend) {
   const v = readMap(siteDir, backend, 'unitBases')
-  return { local: v.local || {}, remote: v.remote || {}, items: v.items || {} }
+  return { local: v.local || {}, remote: v.remote || {}, items: v.items || {}, arrangement: v.arrangement || null }
 }
 export function writeUnitBases(siteDir, backend, patch) {
   if (!patch) return
@@ -2459,7 +2537,11 @@ export async function rebankSyncHashes(siteDir, backend = null, { siteDoc = null
       if (was || !held.has(path)) contentAgreed = false
     }
     if (Object.keys(own?.items || {}).length) contentAgreed = false
-    writeUnitBases(siteDir, backend, { local, items: { ...itemHashes(sendsNow), ...own?.items } })
+    // Where the files have each page and section now that the pull has written them, which is where the
+    // app has it wherever they can say so.
+    stampUnitUuids(sendsNow, readItemUuids(siteDir, backend))
+    writeUnitBases(siteDir, backend, { local, items: { ...itemHashes(sendsNow), ...own?.items }, arrangement: arrangementOf(sendsNow) })
+    nameItemsWhereTheyAre(siteDir, backend)
   }
   writeSyncCache(siteDir, backend, onlyWhatThePullTook(siteDir, backend, pkg, recordDocs, { contentTaken: Boolean(siteDoc), contentAgreed, own }), pkg.applied || {})
   // ⭐ And the identity of the records' list items, from the documents the pull just took:
@@ -2881,7 +2963,7 @@ export async function pushSyncPackages({
         // Page-level account, when we can get one. The gate is entity-grained, so
         // without this the user only learns "the document moved" and has no basis
         // for choosing between pulling and forcing.
-        const detail = await explainStale()
+        const detail = await explainStale(problem)
         for (const line of detail) note(line)
         // ⭐ Items no file path names — a service, a query — come named by their Section's
         // key (`stale_keys`, `{ section, key: { name } }`), so say them by name.
@@ -3153,6 +3235,8 @@ export async function pushSyncPackages({
   // The backend's post-write copy of the site-content document, kept for the
   // remote-side unit base (see writeUnitBases).
   let siteFinalizedDoc = null
+  // The document this push sent, with the `$uuid` of what it created in it (`withIdentity`).
+  let stated = null
   // ⭐ WHAT THE SITE-CONTENT LANE LANDED IS SETTLED THE MOMENT IT LANDS — its query and item
   // identity, its unit bases and the files it now holds as synced — on either path to it.
   // ⛔ Until 2026-09-25 the item identity and the bases were settled at the END, after the
@@ -3206,15 +3290,21 @@ export async function pushSyncPackages({
     // the stored row — the only remote-side base a push can produce.
     const theirs = siteFinalizedDoc?.pages ? siteFinalizedDoc : null
     if (theirs) {
-      patch.remote = computeUnitHashes(theirs)
-      // A unit the backend kept for someone else, or no longer holds, is not agreed state: its
-      // remote base stays where it was, so a refusal names it as changed or removed upstream.
+      const paths = ours ? pairedPaths(ours, theirs) : new Map()
+      patch.remote = underOurPaths(computeUnitHashes(theirs), paths)
+      // A unit the backend kept for someone else, holds and we do not, or no longer holds, is not
+      // agreed state: its remote base stays where it was, so a refusal names it as changed, added or
+      // removed upstream.
       const before = readUnitBases(siteDir, client.origin).remote
-      for (const path of [...notHeld.kept, ...notHeld.removed]) {
+      for (const path of [...notHeld.kept, ...notHeld.foreign, ...notHeld.removed]) {
         if (before[path]) patch.remote[path] = before[path]
         else delete patch.remote[path]
       }
     }
+    // Where the files had each page and section when this went, each one new to the backend by the id it
+    // was just given.
+    if (ours) stated = withIdentity(ours, theirs)
+    if (stated) patch.arrangement = arrangementOf(stated)
     if (Object.keys(patch).length) writeUnitBases(siteDir, client.origin, patch)
     // The backend's post-write document carries `$uuid` per item at every nesting
     // level, so the push that just landed also re-arms identity for the next one.
@@ -3249,12 +3339,13 @@ export async function pushSyncPackages({
         'site-content',
         () =>
           client.updateSiteContent(siteContentUuid, siteContent.buffer, { source }),
-        () =>
+        (problem) =>
           explainStaleSiteContent({
             client,
             siteDir,
             localBuffer: siteContent.buffer,
-            uuid: siteContentUuid
+            uuid: siteContentUuid,
+            places: problem?.stale_places
           }),
         {
           boundUuid: siteContentUuid,
@@ -3448,9 +3539,11 @@ export async function pushSyncPackages({
   // Named by the file it is in here, not by its id (`unitFilesOf`).
   const filesNamed = (units) => [...new Set(units.map((p) => (p === 'site.yml' ? p : unitFilesOf(siteDir, p)[0] || p)))].sort().join(', ')
   const othersChanged = [...notHeld.kept, ...notHeld.foreign].filter((p) => !heldAt.has(p))
+  const othersMoved = movedApart(stated, siteFinalizedDoc, { label: (unit) => unitFilesOf(siteDir, unit)[0] ?? unit })
   if (othersChanged.length) note(`Changed on the backend by someone else, not in your files yet: ${filesNamed(othersChanged)}`)
+  if (othersMoved.length) note(`Moved on the backend by someone else, not in your files yet: ${othersMoved.join('; ')}`)
   if (notHeld.removed.length) note(`Removed on the backend by someone else, still in your files: ${filesNamed(notHeld.removed)}`)
-  if (othersChanged.length || notHeld.removed.length) {
+  if (othersChanged.length || othersMoved.length || notHeld.removed.length) {
     note('Take them with `uniweb refresh` (or `uniweb pull`). Until then, pushing leaves them as they are.')
   }
   // ⛔ A DESIGNATION REFUSED AFTER THE WRITE FAILS THE PUSH, here, for the reason a draft does

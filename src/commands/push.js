@@ -87,6 +87,7 @@ import {
   readSyncCache,
   readBaseVersions,
   readItemBaseVersions,
+  readUnitBases,
   readHeldUnits,
   refuseChangedHeld,
   noteHeldLeftOut,
@@ -501,6 +502,9 @@ export async function push(args = [], deps = {}) {
       : {
           baseVersions: readBaseVersions(siteDir, client.origin),
           itemBaseVersions: readItemBaseVersions(siteDir, client.origin),
+          // Where this copy's files had each page and section at its last sync, so the backend moves only
+          // what they moved since (`readUnitBases`).
+          baseArrangement: readUnitBases(siteDir, client.origin).arrangement,
           // ⭐ What a pull held is left out while its files still say what they said, so the backend
           // keeps the app's version (`readHeldUnits`). `--force` sends it with everything else.
           heldUnits: readHeldUnits(siteDir, client.origin),

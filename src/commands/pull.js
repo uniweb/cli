@@ -87,6 +87,7 @@ import {
   readZip,
   computeUnitHashes,
   collectUnitUuids,
+  arrangementOf,
   documentSchema
 } from '@uniweb/build/uwx'
 import {
@@ -1408,7 +1409,7 @@ export async function pull(args = [], deps = {}) {
       // the old local base no longer describes anything. The re-bank below sets it
       // from what we would emit; if that fails our side reports as unknown, which is
       // honest rather than wrong.
-      writeUnitBases(projDir, client.origin, { remote: computeUnitHashes(siteDoc), local: {} })
+      writeUnitBases(projDir, client.origin, { remote: computeUnitHashes(siteDoc), local: {}, arrangement: arrangementOf(siteDoc) })
       pulledVersions = pulledItemVersions(siteDoc, content.itemVersions)
       // Per-item identity for the next push. Without it the backend reads our
       // records as new and re-mints every page and section row.

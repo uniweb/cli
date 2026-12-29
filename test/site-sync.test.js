@@ -486,8 +486,8 @@ test('heldTokens: a unit the backend kept for someone else keeps the token we ho
   assert.deepEqual(t.held, ['pages/home/page.yml', 'pages/home/pricing.md'])
   assert.deepEqual(t.kept, ['pages/home/cta.md'])
   assert.deepEqual(t.foreign, [])
-  // A kept EDIT does not hold the entity token back — it only dates absent items.
-  assert.equal(t.version, 'V1')
+  // Nor the entity's: it would say this copy holds B's edit, and `status` outside git reads it so.
+  assert.equal(t.version, null)
 })
 
 test('heldTokens: a unit the backend holds that we did not send keeps the entity token back', () => {
@@ -552,10 +552,17 @@ test('heldTokens: ⭐ an option the app added to a section we sent unchanged is 
   const itemVersions = { 'U-home': 'h1', 'U-cta': 'c2', 'U-pricing': 'p1' }
   const unchanged = new Set(['unit:pages/home/page.yml', 'unit:pages/home/cta.md', 'unit:pages/home/pricing.md'])
   const t = heldTokens({ sent, written: sent, version: 'V2', itemVersions, held: prior, unchanged })
-  assert.deepEqual([t.itemVersions, t.kept, t.version], [prior, ['pages/home/cta.md'], 'V2'])
+  assert.deepEqual([t.itemVersions, t.kept, t.version], [prior, ['pages/home/cta.md'], null])
   // CONTROL: the same answer to a section we had changed is our own edit, stored.
   const edited = heldTokens({ sent, written: sent, version: 'V2', itemVersions, held: prior, unchanged: new Set() })
-  assert.deepEqual([edited.itemVersions, edited.kept], [itemVersions, []])
+  assert.deepEqual([edited.itemVersions, edited.kept, edited.version], [itemVersions, [], 'V2'])
+})
+
+test('heldTokens: ⭐ sections the site has in another order are held, and the site’s own version is not', () => {
+  const sent = asStored(siteDoc([held('cta', 'x'), held('pricing', 'y')]))
+  const written = asStored(siteDoc([held('pricing', 'y'), held('cta', 'x')]))
+  const t = heldTokens({ sent, written, version: 'V2', itemVersions: prior, held: prior })
+  assert.deepEqual([t.itemVersions, t.kept, t.version], [prior, [], null])
 })
 
 test('statedAsLastSynced: ⭐ the items a document states as the last sync left them, and no new one', () => {
@@ -1108,7 +1115,7 @@ test("⛔ A PUSH THAT MERGED SOMEONE ELSE'S EDIT does not bank its token — the
   // so that editing it now is `pkg != base, host != base`: refused. Banking c1 is
   // what made it `host == base`, and the overwrite.
   assert.deepEqual(readItemBaseVersions(dir, ORIGIN), { 'U-home': 'h0', 'U-cta': 'c0', 'U-pricing': 'p1' })
-  assert.deepEqual(readBaseVersions(dir, ORIGIN), { S1: 'V1' })
+  assert.deepEqual(readBaseVersions(dir, ORIGIN), { S1: 'V0' })
   // And A is told its files are behind, rather than finding out from a refusal.
   assert.match(calls.note.join('\n'), /not in your files yet: pages\/home\/cta\.md/)
 })

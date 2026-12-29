@@ -1065,6 +1065,7 @@ function changeChecks(siteDir, changes, unpushedFiles, proposals, { elsewhere = 
     ...content.added.map((u) => `${u} (new)`)
   ]
   const lines = []
+  if (content.moved?.length) lines.push(`moved: ${content.moved.join('; ')}`)
   if (content.outsideUnits) lines.push("the site's settings — its services, languages or queries")
   if (records.changed.length) lines.push(`records changed: ${records.changed.join(', ')}`)
   if (records.added.length) lines.push(`records added: ${records.added.join(', ')}`)
@@ -1084,7 +1085,7 @@ function changeChecks(siteDir, changes, unpushedFiles, proposals, { elsewhere = 
   // Where the backend's changes meet this copy's: a push of those is refused until a pull
   // merges them — `diffSiteUnits`' "changed on both sides".
   const overlap = unpushedFiles?.length ? files.filter((f) => unpushedFiles.includes(f)) : []
-  const n = files.length + content.outsideUnits + records.changed.length + records.added.length + records.removed + records.folder
+  const n = files.length + (content.moved?.length || 0) + content.outsideUnits + records.changed.length + records.added.length + records.removed + records.folder
   proposals.push({ step: 'pull', command: 'npx uniweb pull', why: `take the ${count(n, 'change')} made on the backend` })
   return [
     {
@@ -1098,7 +1099,7 @@ function changeChecks(siteDir, changes, unpushedFiles, proposals, { elsewhere = 
       ...(overlap.length ? { blocks: ['push', 'publish'] } : {}),
       detail: {
         source: 'units',
-        content: { state: content.state, changed: content.changed, added: content.added, removed: content.removed, outsideUnits: content.outsideUnits },
+        content: { state: content.state, changed: content.changed, added: content.added, removed: content.removed, moved: content.moved, outsideUnits: content.outsideUnits },
         records: { state: records.state, changed: records.changed, added: records.added, removed: records.removed, folder: records.folder },
         ...(overlap.length ? { overlap } : {}),
         ...(unknown.length ? { unknown: unknown.map((l) => l.detail) } : {})

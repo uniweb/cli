@@ -20,183 +20,25 @@
  * files, until the same day: the last of anything (a page's last section, the last page below another, the
  * whole layout, a query), and whatever the owner had cleared for the whole site.
  *
- * The backend below holds one site and keeps the rule of the real one, row by row
- * (`project-a-push-deletes-only-rows-it-has-seen.md`): an item stated as at the version held leaves the
- * site's copy standing, a deletion included; one that both sides changed refuses the push; and one that
- * carries a `$uuid` the site no longer holds, with no version held, is refused too.
+ * The backend is `helpers/synced-site.js`'s, which keeps the rule of the real one, row by row.
  */
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, dirname } from 'node:path'
-import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { siteProjectToDocument, createZip, readZip } from '@uniweb/build/uwx'
-import { tmp, runVerb } from './helpers/run-verb.js'
-
-const A = 'http://dev.test'
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-const w = (root, rel, body) => {
-  mkdirSync(dirname(join(root, rel)), { recursive: true })
-  writeFileSync(join(root, rel), body)
-}
-const commitAll = (cwd, msg) => {
-  git(cwd, 'add', '-A')
-  if (git(cwd, 'status', '--porcelain').trim()) git(cwd, 'commit', '-qm', msg)
-}
-const jsonOf = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-const clone = (v) => JSON.parse(JSON.stringify(v))
-/** A document as the backend hands it back: a list with nothing in it is left out. */
-const asSent = (v) =>
-  Array.isArray(v)
-    ? v.map(asSent)
-    : v && typeof v === 'object'
-      ? Object.fromEntries(Object.entries(v).filter(([k, x]) => !([...LISTS, ...TOP].includes(k) && x?.length === 0)).map(([k, x]) => [k, asSent(x)]))
-      : v
-
-// ─── the backend ─────────────────────────────────────────────────────────────
-
-const LISTS = ['page_sections', '$children']
-const TOP = ['pages', 'layout_sections', 'queries', 'services']
-const sorted = (v) =>
-  Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v
-/** What an item says: its own keys, neither its identity nor the items below it. */
-const says = (item) => Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith('$') && !LISTS.includes(k)))
-const versionOf = (item) => createHash('sha256').update(JSON.stringify(sorted(says(item)))).digest('hex').slice(0, 16)
-
-/** Every item of a document, by `$uuid`, with the list that holds it. */
-function itemsOf(doc) {
-  const out = new Map()
-  const walk = (list) => {
-    for (const item of list || []) {
-      out.set(item.$uuid, { item, list })
-      for (const key of LISTS) walk(item[key])
-    }
-  }
-  for (const key of TOP) walk(doc[key])
-  for (const key of ['info', 'settings']) if (doc[key]) out.set(doc[key].$uuid, { item: doc[key], list: null })
-  return out
-}
-
-async function backendOf(site) {
-  const doc = await siteProjectToDocument(site, { scope: 'acme' })
-  let minted = 0
-  const stamp = (list) => {
-    for (const item of list || []) {
-      item.$uuid ??= `U${++minted}`
-      for (const key of LISTS) stamp(item[key])
-    }
-  }
-  for (const key of TOP) stamp(doc[key])
-  doc.$uuid = 'SITE'
-  doc.info.$uuid = 'INFO'
-  if (doc.settings) doc.settings.$uuid = 'SETTINGS'
-  const state = { doc, pushes: 0 }
-
-  const versions = () => Object.fromEntries([...itemsOf(state.doc)].map(([uuid, { item }]) => [uuid, versionOf(item)]))
-  const archive = (init) => {
-    const etag = `"${createHash('sha256').update(JSON.stringify(state.doc)).digest('hex').slice(0, 16)}"`
-    if (init?.headers?.['If-None-Match'] === etag) return new Response(null, { status: 304 })
-    const entry = { kind: 'entity', uuid: 'SITE', file: 'entities/SITE.json', version: etag, item_versions: versions() }
-    const members = [
-      { name: 'manifest.json', data: Buffer.from(JSON.stringify({ format: 'uwx/1', entries: [entry] })) },
-      { name: 'entities/SITE.json', data: Buffer.from(JSON.stringify(asSent(state.doc))) }
-    ]
-    return new Response(createZip(members), { status: 200, headers: { etag } })
-  }
-  const take = (body) => {
-    const zip = readZip(Buffer.from(body))
-    const entry = JSON.parse(zip.get('manifest.json').toString('utf8')).entries[0]
-    const sent = JSON.parse(zip.get(entry.file).toString('utf8'))
-    const base = entry.item_base_versions ?? {}
-    // A row of a keyed Section is found by its name, whatever `$uuid` it carries.
-    for (const key of ['queries', 'services']) {
-      for (const row of sent[key] || []) row.$uuid ??= (state.doc[key] || []).find((r) => r.name === row.name)?.$uuid
-    }
-    for (const key of ['info', 'settings']) if (sent[key]) sent[key].$uuid = state.doc[key]?.$uuid
-    const stored = itemsOf(state.doc)
-    const stated = new Set()
-    const stale = []
-    const unknown = []
-    const judge = (list) =>
-      (list || []).flatMap((item) => {
-        const uuid = item.$uuid
-        const below = {}
-        for (const key of LISTS) if (item[key]) below[key] = judge(item[key])
-        if (!uuid) return [{ ...item, ...below, $uuid: `U${++minted}` }]
-        stated.add(uuid)
-        const mine = versionOf(item)
-        const there = stored.get(uuid)?.item
-        if (!there) {
-          if (!base[uuid]) unknown.push(uuid)
-          else if (base[uuid] !== mine) stale.push(uuid)
-          return [] // the deletion stands
-        }
-        const theirs = versionOf(there)
-        const standing = { ...clone(says(there)), ...below, $uuid: uuid }
-        if (mine === theirs || base[uuid] === mine) return [standing]
-        if (base[uuid] === theirs) return [{ ...item, ...below }]
-        stale.push(uuid)
-        return [standing]
-      })
-    const next = { ...clone(state.doc) }
-    for (const key of TOP) if (sent[key] || state.doc[key]) next[key] = judge(sent[key])
-    for (const key of ['info', 'settings']) if (sent[key]) next[key] = judge([sent[key]])[0]
-    // What the push left out: deleted where it holds the version and nobody changed it, else kept.
-    const landed = itemsOf(next)
-    for (const [uuid, { item, list }] of stored) {
-      if (stated.has(uuid) || !list) continue
-      if (base[uuid] && base[uuid] === versionOf(item)) continue
-      if (base[uuid]) stale.push(uuid)
-      const [parent, key] = parentOf(state.doc, uuid)
-      const into = parent ? landed.get(parent)?.item : next
-      if (into && !landed.has(uuid)) (into[key] ??= []).push(clone(item))
-    }
-    if (unknown.length) return jsonOf({ status: 409, title: 'This push would bring back items removed on the site', reason: 'unknown_uuid', item_uuids: unknown }, 409)
-    if (stale.length) return jsonOf({ status: 409, title: 'Conflict', reason: 'stale_base', stale_items: stale }, 409)
-    state.doc = next
-    state.pushes++
-    return jsonOf({ report: { finalized: [{ index: 0, uuid: 'SITE', changed: true, version: `v${state.pushes}`, item_versions: versions(), document: asSent(state.doc) }] } })
-  }
-  const respond = (url, init) => {
-    if (url.endsWith('/dev/config')) return jsonOf({})
-    if (url.includes('/dev/registry/data-schemas/acme/article')) return jsonOf(MODEL)
-    if (url.includes('/dev/site/content/pull/SITE')) return archive(init)
-    if (url.includes('/dev/site/content/push/SITE')) return take(init.body)
-    return jsonOf(null, 404)
-  }
-  const find = (test) => [...itemsOf(state.doc).values()].find(({ item }) => test(item))
-  const page = (slug) => find((i) => i.slug?.en === slug || i.slug === slug)
-  const section = (slug, id) => page(slug).item.page_sections.find((s) => s.stable_id === id)
-  return {
-    state,
-    page,
-    section,
-    /** The owner deletes an item: a page, a section, a query. */
-    remove: ({ item, list }) => list.splice(list.indexOf(item), 1),
-    pages: () => state.doc.pages.map((p) => p.slug?.en ?? p.slug),
-    sections: (slug) => page(slug).item.page_sections.map((s) => s.stable_id),
-    named: (key) => (state.doc[key] || []).map((r) => r.name).sort(),
-    row: (key, name) => ({ list: state.doc[key], item: state.doc[key].find((r) => r.name === name) }),
-    opts: { session: { version: 2, current: A, sessions: { [A]: { token: 't' } } }, env: { UNIWEB_WORKSPACE: 'personal' }, respond }
-  }
-}
-function parentOf(doc, uuid) {
-  for (const key of TOP) if ((doc[key] || []).some((i) => i.$uuid === uuid)) return [null, key]
-  for (const [at, { item }] of itemsOf(doc)) for (const key of LISTS) if ((item[key] || []).some((i) => i.$uuid === uuid)) return [at, key]
-  return [null, null]
-}
-
-// ─── the project ─────────────────────────────────────────────────────────────
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { commitAll, git, syncedSite, w } from './helpers/synced-site.js'
 
 // The type its query asks for, as the registry answers it.
 const MODEL = {
   name: '@acme/article',
   sections: { article: { brief: true, fields: { title: { type: 'string', localized: true }, body: { type: 'text', format: 'markdown', localized: true } } } }
 }
+const answers = (url) =>
+  url.includes('/dev/registry/data-schemas/acme/article')
+    ? new Response(JSON.stringify(MODEL), { status: 200, headers: { 'content-type': 'application/json' } })
+    : undefined
 
-const verbs = async () => ({ pull: (await import('../src/commands/pull.js')).pull, push: (await import('../src/commands/push.js')).push })
 const SITE_YML = [
   'name: S',
   "foundation: '@acme/base@1.0.0'",
@@ -208,56 +50,20 @@ const SITE_YML = [
   ''
 ].join('\n')
 
-/** A project in git, in step with the backend: three pages, which it took by a pull. `files`, more of the site's. */
-async function synced({ inGit = true, siteYml = SITE_YML, files = {} } = {}) {
-  const { pull, push } = await verbs()
-  const repo = tmp('uw-app-did-')
-  w(repo, 'site/site.yml', siteYml)
-  w(repo, 'site/package.json', JSON.stringify({ name: 's', dependencies: { uniweb: '*' } }))
-  w(repo, 'site/sync.json', JSON.stringify({ version: 1, backends: { [A]: { site: { uuid: 'SITE' } } } }, null, 2) + '\n')
-  for (const page of ['home', 'about', 'contact']) {
-    w(repo, `site/pages/${page}/page.yml`, `title: ${page}\nsections: [intro, more]\n`)
-    for (const id of ['intro', 'more']) w(repo, `site/pages/${page}/${id}.md`, `---\ntype: Section\n---\n\n# ${page} ${id}\n`)
-  }
-  w(repo, 'site/layout/header.md', '---\ntype: Header\n---\n\n# S\n')
-  w(repo, 'site/layout/footer.md', '---\ntype: Footer\n---\n\nThe end.\n')
-  for (const [rel, body] of Object.entries(files)) w(repo, `site/${rel}`, body)
-  if (inGit) {
-    git(repo, 'init', '-q')
-    git(repo, 'config', 'user.name', 't')
-    git(repo, 'config', 'user.email', 't@t')
-    w(repo, '.gitignore', '.uniweb\nnode_modules\n')
-    commitAll(repo, 'create')
-  }
-  const site = join(repo, 'site')
-  const be = await backendOf(site)
-  const run = (verb, args = []) => runVerb(site, verb, args, be.opts)
-  const did = async (verb, args) => {
-    const r = await run(verb, args)
-    assert.equal(r.exitCode, 0, r.output)
-    return r
-  }
-  await did(pull, inGit ? [] : ['--force'])
-  if (inGit) commitAll(repo, 'synced')
-  let edits = 0
-  /** The developer adds a line to a file, and pushes. Returns the push. */
-  const editAndPush = async (rel = 'pages/home/intro.md') => {
-    appendFileSync(join(site, rel), `\nLine ${++edits}.\n`)
-    if (inGit) commitAll(repo, `line ${edits}`)
-    return run(push)
-  }
+/** Three pages, a layout and two services, in step with the backend. */
+async function synced({ siteYml = SITE_YML, ...more } = {}) {
+  const site = await syncedSite({ siteYml, backend: { answers }, ...more })
   const twice = async () => {
     const pushes = []
     for (let i = 0; i < 2; i++) {
-      const r = await editAndPush()
+      const r = await site.editAndPush()
       assert.equal(r.exitCode, 0, r.output)
       pushes.push(r.output)
     }
-    assert.match(JSON.stringify(be.section('home', 'intro')), /Line 2/, 'control: the developer’s own edits landed')
+    assert.match(JSON.stringify(site.be.section('home', 'intro')), /Line 2/, 'control: the developer’s own edits landed')
     return pushes
   }
-  const read = (rel) => readFileSync(join(site, rel), 'utf8')
-  return { repo, site, be, run, did, pull, push, editAndPush, twice, read, has: (rel) => existsSync(join(site, rel)) }
+  return { ...site, twice }
 }
 
 // ─── what the owner did stands, twice, is said, and a pull takes it ──────────
@@ -417,4 +223,21 @@ test('⭐ a developer who edits the page an owner set as a draft is refused, on 
   assert.equal(refused.exitCode, 1, refused.output)
   assert.match(refused.output, /Changed on both sides: pages\/about\/page\.yml/)
   assert.equal(be.page('about').item.hidden, true)
+})
+
+test('⭐ a page renamed in the app is still this copy’s page: its section edited here, twice, lands both times', { timeout: 120_000 }, async () => {
+  const { be, did, pull, push, editAndPush, has } = await synced()
+  const { item } = be.page('contact')
+  item.slug = { en: 'reach-us' }
+  // Paired by path, its sections read as gone there and new, their versions were lost, and the second push was refused.
+  for (let i = 0; i < 2; i++) {
+    const r = await editAndPush('pages/contact/intro.md')
+    assert.equal(r.exitCode, 0, r.output)
+    assert.match(r.output, /Changed on the backend by someone else, not in your files yet: pages\/contact\/page\.yml/)
+    assert.doesNotMatch(r.output, /Removed on the backend/)
+  }
+  assert.match(JSON.stringify(be.section('reach-us', 'intro')), /Line 1[\s\S]*Line 2/)
+  await did(pull)
+  assert.equal(has('pages/reach-us/intro.md') && !has('pages/contact'), true)
+  assert.match((await did(push)).output, /Nothing to push/)
 })

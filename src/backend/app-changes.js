@@ -17,6 +17,9 @@
  *   - each unit's hash against `unitBases.remote`, which a pull and a push both bank from
  *     the backend's own copy: which files moved. A unit's hash is only ever compared with a
  *     base in its own representation (`@uniweb/build`'s `site-diff.js`);
+ *   - where each page and section sits against `unitBases.arrangement`, where this copy's files had it:
+ *     which the app put elsewhere. Units are paired by `$uuid`, so a page moved there is one page moved and
+ *     not one gone and another new;
  *   - each record's version against `baseVersions`: which records moved.
  *
  * Whoever made the change — an author in the app, or a push from another copy — it is the
@@ -27,7 +30,20 @@
  * `pull.js` records beside `PULL_CACHE_VERSION`. Nothing here writes a file.
  */
 
-import { collectFolderItemUuids, collectHeldEntries, computeUnitHashes, documentSchema, indexFolder, readBackendState } from '@uniweb/build/uwx'
+import {
+  arrangementOf,
+  collectFolderItemUuids,
+  collectHeldEntries,
+  collectUnitUuids,
+  computeUnitHashes,
+  describeMoves,
+  documentSchema,
+  indexFolder,
+  movesBetween,
+  nameMoves,
+  readBackendState,
+  underOurPaths
+} from '@uniweb/build/uwx'
 import {
   etagsHold,
   readPullCache,
@@ -35,7 +51,7 @@ import {
   readPullVersions,
   splitRecordsPull
 } from '../commands/pull.js'
-import { readBaseVersions, readFolderItemUuids, readFolderTaken, readUnitBases } from './site-sync.js'
+import { readBaseVersions, readFolderItemUuids, readFolderTaken, readItemUuids, readUnitBases } from './site-sync.js'
 
 /**
  * @param {object} p
@@ -44,8 +60,8 @@ import { readBaseVersions, readFolderItemUuids, readFolderTaken, readUnitBases }
  * @param {string} p.siteUuid - the site's uuid on `client.origin` (sync.json)
  * @returns {Promise<{ content: object, records: object }>} each lane's account:
  *   `state` — `unchanged`, `changed` or `unknown` (with `detail`) — and what moved:
- *   content `changed` / `added` / `removed` unit paths and `outsideUnits` (the site's
- *   settings, services or queries moved, and no page did); records `changed` / `added`
+ *   content `changed` / `added` / `removed` unit paths, `moved` in words, and `outsideUnits` (the site's
+ *   settings, services or queries changed, and no page did); records `changed` / `added`
  *   labels (`<schema>/<slug>`), a `removed` count and `folder` (the records' sub-folders).
  */
 export async function readAppChanges({ client, siteDir, siteUuid }) {
@@ -86,7 +102,7 @@ function laneDetail(lane) {
 
 /** The content lane against this copy's last sync — see the header. */
 export function contentChanges(lane, { siteDir, origin, siteUuid, bases }) {
-  const none = { changed: [], added: [], removed: [], outsideUnits: false }
+  const none = { changed: [], added: [], removed: [], moved: [], outsideUnits: false }
   if (lane.notModified) return { state: 'unchanged', ...none }
   if (!lane.docs) return { state: 'unknown', ...none, detail: laneDetail(lane) }
   const doc = lane.docs.find((d) => d?.info || documentSchema(d)) || lane.docs[0] || null
@@ -96,11 +112,14 @@ export function contentChanges(lane, { siteDir, origin, siteUuid, bases }) {
   const then = bases[siteUuid]
   if (now && then && now === then) return { state: 'unchanged', ...none }
 
-  const base = readUnitBases(siteDir, origin).remote
+  const { remote: base, arrangement } = readUnitBases(siteDir, origin)
   if (!Object.keys(base).length) {
     return { state: 'unknown', ...none, detail: "this copy holds no record of the backend's content at its last sync" }
   }
-  const hashes = computeUnitHashes(doc)
+  const here = Object.fromEntries(Object.entries(readItemUuids(siteDir, origin)).map(([path, uuid]) => [uuid, path]))
+  const theirs = collectUnitUuids(doc)
+  const paths = new Map(Object.entries(theirs).filter(([, uuid]) => here[uuid]).map(([path, uuid]) => [path, here[uuid]]))
+  const hashes = underOurPaths(computeUnitHashes(doc), paths)
   const changed = []
   const added = []
   for (const [path, hash] of Object.entries(hashes)) {
@@ -108,7 +127,9 @@ export function contentChanges(lane, { siteDir, origin, siteUuid, bases }) {
     else if (base[path] !== hash) changed.push(path)
   }
   const removed = Object.keys(base).filter((path) => !(path in hashes))
-  const units = changed.length + added.length + removed.length
+  const names = { ...Object.fromEntries(Object.entries(theirs).map(([path, uuid]) => [uuid, path])), ...here }
+  const moved = arrangement ? describeMoves(nameMoves(movesBetween(arrangement, arrangementOf(doc)), names)) : []
+  const units = changed.length + added.length + removed.length + moved.length
   // The entity moved and no unit did: what moved is outside the pages — the site's
   // settings, its services, its queries.
   const outsideUnits = !units && Boolean(now && then)
@@ -117,6 +138,7 @@ export function contentChanges(lane, { siteDir, origin, siteUuid, bases }) {
     changed: changed.sort(),
     added: added.sort(),
     removed: removed.sort(),
+    moved,
     outsideUnits
   }
 }

@@ -94,6 +94,7 @@ import {
   readSyncCache,
   readBaseVersions,
   readItemBaseVersions,
+  readUnitBases,
   readHeldUnits,
   refuseChangedHeld,
   noteHeldLeftOut,
@@ -722,6 +723,9 @@ export async function publish(args = []) {
       : {
           baseVersions: readBaseVersions(siteDir, client.origin),
           itemBaseVersions: readItemBaseVersions(siteDir, client.origin),
+          // Where this copy's files had each page and section at its last sync, so the backend moves only
+          // what they moved since (`readUnitBases`).
+          baseArrangement: readUnitBases(siteDir, client.origin).arrangement,
           // What a pull held is left out while its files still say it — see `uniweb push`.
           heldUnits: readHeldUnits(siteDir, client.origin),
           // The site's folder as this copy last took it — see `uniweb push`.
