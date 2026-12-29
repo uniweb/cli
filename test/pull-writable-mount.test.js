@@ -12,7 +12,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -234,4 +234,40 @@ test("⭐ the mount's own route renamed in the app: site.yml and its local folde
   assert.match(r.out, /The app renamed \/docs, a mounted route, to \/help/)
   assert.equal(git(dir, 'status', '--porcelain').trim(), '')
   assert.equal((await probeUnpushed(join(dir, 'site'), { backend: ORIGIN })).changed, 0)
+})
+
+// ─── a mounted page's directory goes where the page goes, as one of the site's own does ───
+// ⛔ Until 2026-12-29 a page renamed in the app was written as a new one, without what only its directory held.
+
+test('⭐ a mounted page renamed in the app keeps what its directory holds, and one deleted there leaves only what is yours, which stops a sync', async () => {
+  const dir = project()
+  // Pages with a directory each, as a mount without folder mode holds them.
+  for (const rel of ['docs/folder.yml', 'docs/intro.md', 'site/pages/docs/folder.yml']) rmSync(join(dir, rel))
+  w(dir, 'docs/page.yml', 'title: Help\n')
+  for (const page of ['setup', 'old']) {
+    w(dir, `docs/${page}/page.yml`, `# Kept by the docs team.\ntitle: ${page}\n`)
+    w(dir, `docs/${page}/text.md`, `# ${page}\n`)
+    w(dir, `docs/${page}/README.md`, `How ${page} is kept.\n`)
+  }
+  commitAll(dir, 'two pages with a directory each')
+  const backend = await backendOf(dir)
+  assert.equal((await pullIn(dir, backend)).exitCode, 0)
+
+  // Yours since: a file for each page, committed for one of them.
+  w(dir, 'docs/old/notes.txt', 'mine\n')
+  commitAll(dir, 'notes')
+  w(dir, 'docs/setup/notes.txt', 'mine\n')
+  const docs = pageOf(backend.state.site, 'docs')
+  const setup = docs.$children.find((p) => p.$id === 'setup')
+  setup.$id = setup.stable_id = 'install'
+  setup.slug = typeof setup.slug === 'object' ? { en: 'install' } : 'install'
+  docs.$children = docs.$children.filter((p) => p.$id !== 'old')
+
+  const r = await pullIn(dir, backend)
+  assert.equal(existsSync(join(dir, 'docs/setup')), false, r.out)
+  assert.deepEqual(readdirSync(join(dir, 'docs/install')).sort(), ['README.md', 'notes.txt', 'page.yml', 'text.md'], r.out)
+  assert.match(read(dir, 'docs/install/page.yml'), /^# Kept by the docs team\.$/m)
+  assert.deepEqual(readdirSync(join(dir, 'docs/old')), ['notes.txt'], r.out)
+  assert.equal(r.exitCode, 1, r.out)
+  assert.match(r.out, /The app deleted a page whose directory still holds 1 file\(s\) of yours:\n[^\n]*docs\/old\/notes\.txt/)
 })

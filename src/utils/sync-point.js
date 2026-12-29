@@ -52,7 +52,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, basename, dirname, posix, sep } from 'node:path'
+import { join, basename, dirname, posix, relative, sep } from 'node:path'
 
 export const SYNC_TRAILER = 'Uniweb-Sync'
 export const SITE_TRAILER = 'Uniweb-Site'
@@ -882,7 +882,8 @@ export function mergeStopper(repo, commit, { roots = [] } = {}) {
  *
  * ⭐ A file one side adds to a directory the other renamed follows it: a section a developer writes on a page
  * its owner renames in the app, or the other way round. ⛔ Until 2026-12-29 git stopped on it, as it does by
- * default ("file location"), and left the person to say what neither side disagreed on.
+ * default ("file location"), and left the person to say what neither side disagreed on. Which directory was
+ * renamed is git's guess; what the pull knows of it is put right after (`placeAdded`).
  *
  * `roots`, the site's roots, so what is in the way is looked for in each one outside its folder too.
  *
@@ -942,6 +943,121 @@ export function strayFiles(moves) {
  * @returns {{ brought: string[], left: string[] }} each file, by where it is
  */
 export function bringStrays(strays) {
+  const tracked = new Map()
+  const isTracked = (path) => {
+    const dir = dirname(path)
+    if (!tracked.has(dir)) tracked.set(dir, new Set(zlist(git(dir, ['ls-files', '-z']))))
+    return tracked.get(dir).has(basename(path))
+  }
+  return moveFiles(strays.filter(({ from }) => occupied(from) && !isTracked(from)))
+}
+
+/**
+ * ⭐ WHERE A NEW FILE GOES IS KNOWN, AND GIT ONLY GUESSES IT. A file the branch has added to a page's directory since
+ * the base goes where the page went, and stays where the app deleted the page. A merge takes it with the directory
+ * most of its neighbours' words are in now, which is another page's where two pages say much the same: a section
+ * added to a page the app deleted turned up on one it had renamed, and nothing said so (found 2026-12-29, before
+ * any release had it). They are listed before the merge, and put right after it (`placeAdded`).
+ *
+ * @param {object} repo
+ * @param {string|null} base - the commit the pull wrote onto; with none, nothing tells what is new
+ * @param {Array<{ from: string, to: string }>} moves - each directory the pull moves, by its path here
+ * @param {string[]} removed - each directory of a page the app deleted
+ * @returns {Array<{ path: string, to: string, blob: string }>} each file, by its path in the repository, and where it goes
+ */
+export function addedFiles(repo, base, moves, removed = []) {
+  const inRepo = (path) => relative(repo.top, path).split(sep).join('/')
+  const dirs = [...moves, ...removed.map((dir) => ({ from: dir, to: dir }))]
+    .map(({ from, to }) => ({ from: `${inRepo(from)}/`, to: `${inRepo(to)}/` }))
+    .filter(({ from, to }) => !from.startsWith('../') && !to.startsWith('../'))
+    .sort((a, b) => b.from.length - a.from.length)
+  if (!base || !dirs.length) return []
+  const raw = zlist(git(repo.top, ['--literal-pathspecs', 'diff', '--cached', '--raw', '--no-renames', '--no-abbrev', '-z', '--diff-filter=A', base, '--', ...dirs.map(({ from }) => from)]))
+  const out = []
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const path = raw[i + 1]
+    const dir = dirs.find(({ from }) => path.startsWith(from)) // the deepest one that holds it says
+    out.push({ path, to: dir.to + path.slice(dir.from.length), blob: raw[i].split(' ')[3] })
+  }
+  return out
+}
+
+/**
+ * Put each of `addedFiles` where it goes, wherever the merge took it: in the index, on the disk, and in the merge's
+ * own commit, which this pull has just made. A merge left in conflict is the person's to commit. Where another file
+ * has the name, or that place is in conflict, it stays where the merge has it.
+ *
+ * @param {object} repo
+ * @param {ReturnType<typeof addedFiles>} added
+ * @param {{ before: string, theirs: string }} sides - HEAD before the merge, and the commit merged
+ * @returns {string[]} the files still elsewhere than their page, as paths here
+ */
+export function placeAdded(repo, added, { before, theirs }) {
+  if (!added.length) return []
+  const index = new Map()
+  const taken = new Set() // every path the index has, those in conflict too
+  for (const line of zlist(git(repo.top, ['ls-files', '--stage', '-z']))) {
+    const [, mode, blob, stage, path] = line.match(/^(\d+) (\w+) (\d)\t([\s\S]+)$/)
+    if (stage === '0') index.set(path, { mode, blob })
+    taken.add(path)
+  }
+  // One git put elsewhere is the same bytes under the same name, at a path neither side had.
+  const names = (rev) => zlist(git(repo.top, ['ls-tree', '-r', '--name-only', '-z', rev]))
+  const had = new Set([...names(before), ...names(theirs)])
+  const used = new Set(added.filter(({ to, blob }) => index.get(to)?.blob === blob).map(({ to }) => to))
+  let moves = []
+  for (const { path, to, blob } of added) {
+    if (used.has(to)) continue
+    const is = (p) => index.get(p)?.blob === blob && !used.has(p)
+    const from = is(path) ? path : [...index.keys()].find((p) => !had.has(p) && posix.basename(p) === posix.basename(path) && is(p))
+    if (!from) continue // in conflict, or the merge has made another file of it
+    used.add(from)
+    moves.push({ from, to, ...index.get(from) })
+  }
+  const here = (p) => join(repo.top, p)
+  const stay = []
+  for (;;) {
+    const leaving = new Set(moves.map(({ from }) => from))
+    const blocked = moves.filter(({ to }) => !leaving.has(to) && (taken.has(to) || occupied(here(to))))
+    if (!blocked.length) break
+    stay.push(...blocked.map(({ from }) => from))
+    moves = moves.filter((move) => !blocked.includes(move))
+  }
+  // One deleted here since, and not committed, is in the index alone.
+  const { left } = moveFiles(moves.filter(({ from }) => occupied(here(from))).map(({ from, to }) => ({ from: here(from), to: here(to) })))
+  moves = moves.filter(({ from }) => !left.includes(here(from)))
+  if (moves.length) {
+    const none = '0'.repeat(moves[0].blob.length)
+    const put = (list, env) =>
+      git(repo.top, ['update-index', '-z', '--index-info'], {
+        env,
+        input: [...list.map(({ from }) => `0 ${none}\t${from}`), ...list.map(({ to, mode, blob }) => `${mode} ${blob}\t${to}`)].join('\0') + '\0'
+      })
+    put(moves)
+    const [head, ...parents] = gitText(repo.top, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')
+    // Staged and not committed, one is in the index alone.
+    const committed = mergeInProgress(repo) || !parents.includes(theirs) ? [] : moves.filter(({ from, blob }) => objectAt(repo, `${head}:${from}`) === blob)
+    if (committed.length) {
+      const dir = mkdtempSync(join(tmpdir(), 'uniweb-index-'))
+      try {
+        const env = { GIT_INDEX_FILE: join(dir, 'index') }
+        git(repo.top, ['read-tree', head], { env })
+        put(committed, env)
+        const tree = gitText(repo.top, ['write-tree'], { env }).trim()
+        const message = gitText(repo.top, ['log', '-1', '--format=%B', head])
+        const made = gitText(repo.top, ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-F', '-'], { input: message }).trim()
+        git(repo.top, ['update-ref', '-m', message.split('\n')[0], 'HEAD', made, head])
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  }
+  return [...stay, ...left.map((path) => relative(repo.top, path).split(sep).join('/'))].map(here)
+}
+
+// Files to other paths, never over one that is there. Each steps aside before any is set down: two pages that traded
+// names trade their files. A directory left with nothing is removed.
+function moveFiles(files) {
   const brought = []
   const left = []
   const move = (from, to) => {
@@ -953,16 +1069,8 @@ export function bringStrays(strays) {
       return false
     }
   }
-  const tracked = new Map()
-  const isTracked = (path) => {
-    const dir = dirname(path)
-    if (!tracked.has(dir)) tracked.set(dir, new Set(zlist(git(dir, ['ls-files', '-z']))))
-    return tracked.get(dir).has(basename(path))
-  }
-  // Each steps aside before any is set down: two pages that traded names trade their drafts.
   const aside = []
-  strays.forEach(({ from, to }, i) => {
-    if (!occupied(from) || isTracked(from)) return
+  files.forEach(({ from, to }, i) => {
     const at = join(dirname(from), `.uniweb-moving-${i}-${basename(from)}`)
     if (move(from, at)) aside.push({ from, to, at })
     else left.push(from)

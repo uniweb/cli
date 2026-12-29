@@ -142,6 +142,8 @@ import {
   takeSyncPoint,
   strayFiles,
   bringStrays,
+  addedFiles,
+  placeAdded,
   clearRemovedPages,
   snapshotFiles,
   changedInFiles,
@@ -1760,8 +1762,11 @@ export async function pull(args = [], deps = {}) {
           }
           if (!result) result = mergeStopper(repo, made.commit, { roots })
         }
-        // What git doesn't hold in each directory that moves, listed while it is there.
+        // What git doesn't hold in each directory that moves, listed while it is there, and what was added to one,
+        // or to a deleted page's, since the base.
         const strays = result ? [] : strayFiles(movedPages)
+        const added = result || force ? [] : addedFiles(repo, base, movedPages, removedPages)
+        for (const n of subs) n.added = result || force ? [] : addedFiles(n.repo, nested.find((x) => x.at === n.at)?.rev ?? null, movedPages, removedPages)
         if (!result) {
           for (const n of subs) {
             n.result = force
@@ -1807,6 +1812,11 @@ export async function pull(args = [], deps = {}) {
         } else {
           merge.conflicted = result.conflicted || []
           merge.stashKept = Boolean(result.stashKept)
+          // ⭐ Each new file where its page is, in every repository, before anything is said of the merge.
+          const elsewhere = [
+            ...subs.flatMap((n) => placeAdded(n.repo, n.added, { before: n.before, theirs: n.commit })),
+            ...placeAdded(repo, added, { before: repo.head, theirs: made.commit })
+          ]
           // ⭐ Each submodule's merge, recorded as the site's pin (`recordNestedPins`).
           if (subs.length) {
             const recorded = recordNestedPins(
@@ -1850,12 +1860,12 @@ export async function pull(args = [], deps = {}) {
           // ⭐ And what git doesn't hold follows the page its owner moved. (A file the system keeps there for
           // itself, `.DS_Store`, goes too, with nothing to say of it.)
           const { brought, left } = bringStrays(strays)
-          const said = (paths) => paths.map((p) => relative(siteDir, p).split(sep).join('/')).filter((p) => !posix.basename(p).startsWith('.'))
+          const asRead = (p) => fromSite(relative(repo.top, p).split(sep).join('/'))
+          const said = (paths) => paths.map(asRead).filter((p) => !posix.basename(p).startsWith('.'))
           merge.changed.push(...said(brought).map((p) => ['R', p]))
-          merge.leftBehind = said(left)
+          merge.leftBehind = said([...elsewhere, ...left])
           const inConflict = merge.conflicted.map((p) => join(repo.top, p))
-          merge.stillThere = clearRemovedPages(removedPages.filter((dir) => !inConflict.some((p) => p.startsWith(dir + sep))))
-            .map((p) => relative(siteDir, p).split(sep).join('/'))
+          merge.stillThere = clearRemovedPages(removedPages.filter((dir) => !inConflict.some((p) => p.startsWith(dir + sep)))).map(asRead)
         }
       }
       // ⭐ What this pull wrote where the repository ignores it travels in no commit — media
@@ -2016,7 +2026,7 @@ export async function pull(args = [], deps = {}) {
       }
     }
     if (merge.leftBehind?.length) {
-      note(`${merge.leftBehind.length} file(s) git doesn't hold are still where their page was — another file has the name where it is now, or the system would not move it:`)
+      note(`${merge.leftBehind.length} file(s) of yours are not where their page is now — another file has the name there, or the system would not move it:`)
       for (const p of merge.leftBehind.slice(0, 12)) note(`  ${p}`)
       if (merge.leftBehind.length > 12) note(`  … and ${merge.leftBehind.length - 12} more`)
     }
