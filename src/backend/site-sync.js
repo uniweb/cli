@@ -65,6 +65,7 @@ import {
   nameMoves,
   describeMoves,
   describeStalePlaces,
+  movedUnits,
   sameServiceRow,
   heldServices,
   readBackendState,
@@ -181,9 +182,10 @@ function entityDocsFromUwx(buf) {
  * problem fetching or parsing must degrade to the plain refusal rather than
  * replace a clear error with a confusing one.
  *
+ * @param {object} p.bases - what this copy last synced (`readUnitBases`), by the paths its files have now
  * @returns {string[]} lines to print, or [] when nothing useful can be said.
  */
-async function explainStaleSiteContent({ client, siteDir, localBuffer, uuid, places = null }) {
+async function explainStaleSiteContent({ client, siteDir, localBuffer, uuid, bases, places = null }) {
   const label = (unit) => unitFilesOf(siteDir, unit)[0] ?? unit
   const localDoc = entityDocFromUwx(localBuffer)
   // Where something sits, as the refusal names each clash (`stale_places`): the backend's own reason, so
@@ -195,7 +197,7 @@ async function explainStaleSiteContent({ client, siteDir, localBuffer, uuid, pla
     const res = await client.pullSiteContent(uuid)
     const remoteDoc = res?.ok ? entityDocFromUwx(Buffer.from(await res.arrayBuffer())) : null
     if (!remoteDoc || !localDoc) return clashes(null)
-    return [...clashes(remoteDoc), ...describeSiteDiff(diffSiteUnits(localDoc, remoteDoc, { ...readUnitBases(siteDir, client.origin), uuids }), { label })]
+    return [...clashes(remoteDoc), ...describeSiteDiff(diffSiteUnits(localDoc, remoteDoc, { ...bases, uuids }), { label })]
   } catch {
     return clashes(null)
   }
@@ -2209,34 +2211,33 @@ export async function ensureItemUuids({ client, siteDir, note }) {
   nameItemsWhereTheyAre(siteDir, client.origin)
   const cached = readItemUuids(siteDir, client.origin)
   if (Object.keys(cached).length) return cached
-  const harvested = await storedItemUuids({ client, siteDir })
-  if (!harvested || !Object.keys(harvested).length) return cached
+  const stored = await storedSiteDocument({ client, siteDir })
+  const harvested = stored ? collectUnitUuids(stored) : {}
+  if (!Object.keys(harvested).length) return cached
   writeItemUuids(siteDir, client.origin, harvested)
   note?.(`Recovered identity for ${Object.keys(harvested).length} item(s) from the backend.`)
   return harvested
 }
 
 /**
- * Each page and section `$uuid` the backend holds for the site this copy is bound to, by
- * the path it projects to — one read of its own document. Null when the copy is bound to
- * no site there (a site never pushed has no identity to recover, and nothing to lose,
- * since every item is genuinely new) or the read fails.
+ * The site's own document, as the backend holds it for the site this copy is bound to: one
+ * read, which writes nothing here. Null when the copy is bound to no site there (a site never
+ * pushed has no identity to recover, and nothing to lose, since every item is genuinely new)
+ * or the read fails.
  *
  * Best-effort: a failure leaves the push identity-blind, which the backend refuses rather
  * than silently applying. Better to hit that than to guess.
  *
- * @returns {Promise<Object<string,string>|null>}
+ * @returns {Promise<object|null>}
  */
-async function storedItemUuids({ client, siteDir }) {
+async function storedSiteDocument({ client, siteDir }) {
   // The site to recover identity against — this backend's, from sync.json. It read
   // `site.yml::$uuid`, so after step 4 it found nothing and never recovered.
   const siteContentUuid = readBackendState(siteDir, client.origin).site?.uuid || null
   if (!siteContentUuid) return null
   try {
     const res = await client.pullSiteContent(siteContentUuid)
-    if (!res?.ok) return null
-    const doc = entityDocFromUwx(Buffer.from(await res.arrayBuffer()))
-    return doc ? collectUnitUuids(doc) : null
+    return res?.ok ? entityDocFromUwx(Buffer.from(await res.arrayBuffer())) : null
   } catch {
     return null
   }
@@ -2255,17 +2256,58 @@ async function storedItemUuids({ client, siteDir }) {
  * @returns {Promise<number>} how many pages and sections were recovered
  */
 export async function recoverItemUuids({ client, siteDir, note }) {
-  const cached = readItemUuids(siteDir, client.origin)
-  const harvested = await storedItemUuids({ client, siteDir })
-  if (!harvested) return 0
+  const stored = await storedSiteDocument({ client, siteDir })
+  return stored ? nameWhatTheSiteHas({ siteDir, backend: client.origin, stored, note }) : 0
+}
+function nameWhatTheSiteHas({ siteDir, backend, stored, note }) {
+  const cached = readItemUuids(siteDir, backend)
+  const harvested = collectUnitUuids(stored)
   // One this copy names at another path is a page the app moved: named already, where the files have it.
   const held = new Set(Object.values(cached))
   const missing = Object.entries(harvested).filter(([path, uuid]) => !cached[path] && !held.has(uuid))
   if (!missing.length) return 0
-  writeItemUuids(siteDir, client.origin, Object.fromEntries(missing))
+  writeItemUuids(siteDir, backend, Object.fromEntries(missing))
   note?.(`Recovered identity for ${missing.length} item(s) from the backend.`)
   return missing.length
 }
+
+/**
+ * ⭐ A PAGE THE DEVELOPER RENAMED OR MOVED IS THE PAGE IT WAS: the `$uuid` of each one a package went out
+ * without, by the path the files have it at now (`movedUnits`, which says how it is told), and said, since
+ * someone who meant to replace a page would want to know.
+ *
+ * ⛔ Until 2026-12-29 it was known by its path alone, so a renamed directory went up as a new page and the
+ * old one was deleted. Whoever had that page open in the app was answered `404` at the next save; and one the
+ * owner had deleted came back under its new name, exit 0, nothing said.
+ *
+ * ⭐ Nothing is written here. `sync.json` names each item where the files had it at the last sync, which is
+ * what a pull goes by, so it takes the new paths once the push has landed (`renamedSince`,
+ * `settleSiteContent`). Written before a push that is then refused, the next pull would not know the page the
+ * owner deleted for the one in the files, and would leave it there.
+ *
+ * @returns {Object<string,string>} path → `$uuid`
+ */
+function followMoves({ siteDir, backend, pkg, stored, note }) {
+  const ours = sentSiteDocument(pkg)
+  if (!ours) return {}
+  const { local, remote } = readUnitBases(siteDir, backend)
+  const { uuids, moved } = movedUnits(ours, stored, { items: readItemUuids(siteDir, backend), local, remote })
+  const label = (at) => (at.endsWith('.md') ? unitFilesOf(siteDir, at)[0] ?? at : at)
+  for (const { from, to } of moved.slice(0, MOVED_SHOWN)) note?.(`${from} is now ${label(to)}`)
+  if (moved.length > MOVED_SHOWN) note?.(`… and ${moved.length - MOVED_SHOWN} more moved or renamed`)
+  return uuids
+}
+
+/**
+ * Where the files have a page or section now, by where they had it at the last sync, for each one the
+ * document a push sends has at another path than `sync.json` names it at: old path → new.
+ */
+function renamedSince(doc, items) {
+  const was = new Map(Object.entries(items).map(([path, uuid]) => [uuid, path]))
+  const entries = Object.entries(doc ? collectUnitUuids(doc) : {})
+  return new Map(entries.filter(([path, uuid]) => items[path] !== uuid && was.has(uuid)).map(([path, uuid]) => [was.get(uuid), path]))
+}
+const underNewPaths = (byPath, renamed) => Object.fromEntries(Object.entries(byPath).map(([path, value]) => [renamed.get(path) ?? path, value]))
 
 /**
  * Recover the identity a package just built went out without, when the backend may hold it —
@@ -2274,15 +2316,21 @@ export async function recoverItemUuids({ client, siteDir, note }) {
  * what to build the package again with.
  *
  * A page added since the last push is also without identity, and costs one read that finds
- * nothing. That is the price of never sending as new an item the backend already holds.
+ * nothing. That is the price of never sending as new an item the backend already holds, a page
+ * whose directory was renamed among them (`followMoves`).
  *
  * @returns {Promise<object|null>} emit options to build the package again with, or null
  *   when nothing was recovered
  */
 export async function recoverUnbankedIdentity({ client, siteDir, pkg, note }) {
   let again = null
-  if (pkg?.itemIdentity?.unknown > 0 && (await recoverItemUuids({ client, siteDir, note }))) {
-    again = { ...again, itemUuids: readItemUuids(siteDir, client.origin) }
+  const stored = pkg?.itemIdentity?.unknown > 0 ? await storedSiteDocument({ client, siteDir }) : null
+  if (stored) {
+    const recovered = nameWhatTheSiteHas({ siteDir, backend: client.origin, stored, note })
+    const moved = followMoves({ siteDir, backend: client.origin, pkg, stored, note })
+    if (recovered || Object.keys(moved).length) {
+      again = { ...again, itemUuids: { ...readItemUuids(siteDir, client.origin), ...moved } }
+    }
   }
   // The records the package sends, and the folder placing them. The emit reads the `records`
   // map from sync.json itself, so it needs no option — only the build again.
@@ -2318,7 +2366,8 @@ export async function keepTranslationsOfEdits({ client, siteDir, pkg, note }) {
   const local = uuid && pkg?.siteContent ? entityDocFromUwx(pkg.siteContent.buffer) : null
   if (!local) return false
   const sourceLocale = documentSourceLocale(local)
-  const changed = sectionsChangedSince(local, readUnitBases(siteDir, client.origin).local, sourceLocale)
+  const synced = underNewPaths(readUnitBases(siteDir, client.origin).local, renamedSince(local, readItemUuids(siteDir, client.origin)))
+  const changed = sectionsChangedSince(local, synced, sourceLocale)
   const current = documentRows(local, sourceLocale, (record) => changed.has(record))
   if (!rowsWantTranslation(siteDir, current, { sourceLocale })) return false
   try {
@@ -2326,7 +2375,7 @@ export async function keepTranslationsOfEdits({ client, siteDir, pkg, note }) {
     if (!res?.ok) return false
     const stored = entityDocFromUwx(Buffer.from(await res.arrayBuffer()))
     if (!stored) return false
-    const said = formatKeptTranslations(keepEditedTranslations(siteDir, documentRows(stored, sourceLocale), current, { sourceLocale }))
+    const said = formatKeptTranslations(keepEditedTranslations(siteDir, documentRows(stored, sourceLocale, undefined, local), current, { sourceLocale }))
     for (const line of said) note(line)
     return said.length > 0
   } catch {
@@ -3196,6 +3245,13 @@ export async function pushSyncPackages({
   // collected here, to re-base attribution and to say so.
   const sentSiteDoc = siteContent ? entityDocFromUwx(siteContent.buffer) : null
   const notHeld = { kept: [], foreign: [], removed: [] }
+  // What this copy last synced, by the paths its files have now: a page the developer renamed or moved since
+  // is still under its old one there until this push lands (`followMoves`).
+  const renamed = renamedSince(sentSiteDoc, readItemUuids(siteDir, client.origin))
+  const unitBases = () => {
+    const bases = readUnitBases(siteDir, client.origin)
+    return { ...bases, local: underNewPaths(bases.local, renamed), remote: underNewPaths(bases.remote, renamed) }
+  }
   // ⭐ WHAT THE BACKEND REMOVED, beside the file it came from. A backend that cleans each
   // rich-text write to the vocabulary answers what it took out of each item
   // (`finalized[].cleaned`). The push never writes the returned document over the file, so the
@@ -3217,7 +3273,7 @@ export async function pushSyncPackages({
     )
   const harvestSiteContent = (finalized) => {
     // Read before `settleSiteContent` moves the bases on to this push.
-    const unchanged = statedAsLastSynced(sentSiteDoc, readUnitBases(siteDir, client.origin))
+    const unchanged = statedAsLastSynced(sentSiteDoc, unitBases())
     for (const f of finalized || []) {
       const held = heldTokens({
         sent: sentSiteDoc,
@@ -3246,6 +3302,7 @@ export async function pushSyncPackages({
   // queries, banked at once, were kept. And the queries were banked on the update path
   // only, so a site created with no media never saved theirs.
   const settleSiteContent = () => {
+    if (renamed.size) setBackendMap(siteDir, client.origin, 'items', underNewPaths(readItemUuids(siteDir, client.origin), renamed))
     // ⭐ BANK COLLECTION-DECLARATION IDENTITY, the sibling of the folder's placements
     // below. These items have no file to back-fill into — they all come from one
     // `collections/collections.yml` — so the only place their `$uuid` can live is
@@ -3295,7 +3352,7 @@ export async function pushSyncPackages({
       // A unit the backend kept for someone else, holds and we do not, or no longer holds, is not
       // agreed state: its remote base stays where it was, so a refusal names it as changed, added or
       // removed upstream.
-      const before = readUnitBases(siteDir, client.origin).remote
+      const before = unitBases().remote
       for (const path of [...notHeld.kept, ...notHeld.foreign, ...notHeld.removed]) {
         if (before[path]) patch.remote[path] = before[path]
         else delete patch.remote[path]
@@ -3345,6 +3402,7 @@ export async function pushSyncPackages({
             siteDir,
             localBuffer: siteContent.buffer,
             uuid: siteContentUuid,
+            bases: unitBases(),
             places: problem?.stale_places
           }),
         {
@@ -3354,7 +3412,7 @@ export async function pushSyncPackages({
           // Read before `settleSiteContent` moves the bases on to this push.
           describeMoved: sentSiteDoc
             ? () =>
-                describeContentMoved(siteDir, sentSiteDoc, readUnitBases(siteDir, client.origin).local, {
+                describeContentMoved(siteDir, sentSiteDoc, unitBases().local, {
                   // Still the last push's: this one banks its own when it ends.
                   before: readAppliedInjections(siteDir, client.origin),
                   now: applied

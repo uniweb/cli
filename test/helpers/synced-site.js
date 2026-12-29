@@ -12,6 +12,9 @@
  *     in it. Only the files moved it: the push's. Only the site did: the site's. Both, differently: refused,
  *     each clash named in `stale_places`. Without `judgesPosition`, or from a push that states no arrangement,
  *     the push's position is written over the site's.
+ *   - WITH `--force`, which states neither a version nor an arrangement, the push's copy of everything is
+ *     written and what it leaves out goes. One the site no longer holds is refused all the same (measured on a
+ *     local backend, 2026-12-29).
  *
  * It answers a refusal before it writes anything, and hands a document back as the real one does: a list with
  * nothing in it is left out.
@@ -174,6 +177,7 @@ export async function siteBackend(site, { judgesPosition = false, answers = () =
     const sent = JSON.parse(zip.get(entry.file).toString('utf8'))
     state.entries.push(entry)
     const held = entry.item_base_versions ?? {}
+    const forced = !entry.item_base_versions && !entry.base_version
     const conflict = (more) => jsonOf({ status: 409, title: 'Conflict', ...more }, 409)
     if (judgesPosition && 'base_arrangement' in entry && !entry.item_base_versions) {
       return jsonOf({ status: 400, title: 'Bad Request', detail: 'base_arrangement without item_base_versions' }, 400)
@@ -202,12 +206,12 @@ export async function siteBackend(site, { judgesPosition = false, answers = () =
       }
       const theirs = versionOf(there)
       if (mine === theirs || held[uuid] === mine) keep.set(uuid, there)
-      else if (held[uuid] === theirs) keep.set(uuid, item)
+      else if (forced || held[uuid] === theirs) keep.set(uuid, item)
       else stale.push(uuid)
     }
     // What the push left out: deleted where it holds the version and nobody changed it, else kept.
     for (const [uuid, { item }] of stored) {
-      if (pushed.has(uuid) || (held[uuid] && held[uuid] === versionOf(item))) continue
+      if (forced || pushed.has(uuid) || (held[uuid] && held[uuid] === versionOf(item))) continue
       if (held[uuid]) stale.push(uuid)
       keep.set(uuid, item)
     }

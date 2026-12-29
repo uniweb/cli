@@ -118,14 +118,13 @@ test('⭐ each puts one under the other, a section or a page: refused, and told 
   assert.match(ring.output, /pages\/home\/(intro|more)\.md and pages\/home\/(intro|more)\.md were each put under the other\./)
   assert.deepEqual(sections.be.sections('home'), ['more'], 'the owner’s arrangement stands')
 
-  // A page the developer moves goes up as a new one, so what the owner put under it has nowhere to be.
   const { be, run, push, order, movePage } = await arranged()
   be.putUnder('contact', 'press')
   movePage('press', 'contact/press')
   order('home', 'about', 'contact')
   const r = await run(push)
   await refused(r, be, 'home about(team jobs) press(contact)')
-  assert.match(r.output, /pages\/contact was put under pages\/press on the site, and pages\/press is no longer in your files\./)
+  assert.match(r.output, /pages\/contact(\/press)? and pages\/contact(\/press)? were each put under the other\./)
 })
 
 test('⭐ moved in the files and not pushed, then a pull: the move is still the developer’s, and lands', { timeout: 120_000 }, async () => {

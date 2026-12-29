@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { computeUnitHashes, createZip } from '@uniweb/build/uwx'
 import { computeHash } from '@uniweb/build/i18n'
-import { keepTranslationsOfEdits, writeUnitBases } from '../src/backend/site-sync.js'
+import { keepTranslationsOfEdits, writeItemUuids, writeUnitBases } from '../src/backend/site-sync.js'
 
 const ORIGIN = 'http://x'
 
@@ -104,6 +104,33 @@ test('CONTROL — a base naming another state of the section: it changed, and it
   const client = clientHolding(STORED)
   assert.equal(await keepTranslationsOfEdits({ client, siteDir: dir, pkg: pkgOf(EDITED), note: () => {} }), true)
   assert.equal(client.reads, 1)
+})
+
+test('⭐ a page renamed since, in the files or in the app, is the same page: its edited row keeps its translation', async () => {
+  const at = (slug, content) => {
+    const document = site(content)
+    document.pages[0].slug = { en: slug }
+    document.pages[0].$uuid = 'PAGE'
+    document.pages[0].page_sections[0].$uuid = 'HERO'
+    return document
+  }
+  for (const [here, there] of [['who-we-are', 'about'], ['about', 'company']]) {
+    const dir = project()
+    writeItemUuids(dir, ORIGIN, { 'pages/about/page.yml': 'PAGE', 'pages/about/hero.md': 'HERO' })
+    writeUnitBases(dir, ORIGIN, { local: computeUnitHashes(STORED) })
+    const client = clientHolding(at(there, { en: doc('Old words here'), es: doc('Palabras viejas') }))
+    assert.equal(await keepTranslationsOfEdits({ client, siteDir: dir, pkg: pkgOf(at(here, { en: doc('Old words here today') })), note: () => {} }), true)
+    const es = JSON.parse(readFileSync(join(dir, 'locales/es.json'), 'utf8'))
+    assert.deepEqual(es[computeHash('Old words here today')], { default: 'Palabras viejas', outdated: { [`/${here}:hero`]: 'Old words here' } })
+
+    // With nothing in it edited, a new name is no reason to read.
+    const untouched = clientHolding(at(there, { en: doc('Old words here'), es: doc('Palabras viejas') }))
+    const only = project({ es: { [computeHash('Another row')]: 'Otra' } })
+    writeItemUuids(only, ORIGIN, { 'pages/about/page.yml': 'PAGE', 'pages/about/hero.md': 'HERO' })
+    writeUnitBases(only, ORIGIN, { local: computeUnitHashes(at('about', { en: doc('Old words here') })) })
+    assert.equal(await keepTranslationsOfEdits({ client: untouched, siteDir: only, pkg: pkgOf(at(here, { en: doc('Old words here') })), note: () => {} }), false)
+    assert.equal(untouched.reads, 0)
+  }
 })
 
 test('a site with no translation files has nothing to keep', async () => {
