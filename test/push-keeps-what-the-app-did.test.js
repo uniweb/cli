@@ -241,3 +241,21 @@ test('⭐ a page renamed in the app is still this copy’s page: its section edi
   assert.equal(has('pages/reach-us/intro.md') && !has('pages/contact'), true)
   assert.match((await did(push)).output, /Nothing to push/)
 })
+
+// ─── and what a push adds by itself is nobody else's ─────────────────────────
+// ⛔ Until 2026-12-29 the first push after the pull said this section had been "Changed on the backend by someone
+// else", and the developer's first edit of it was refused as changed on both sides.
+
+test('⭐ a section pasted in the app, once pulled, is the developer’s to edit: no push says someone else changed it', { timeout: 120_000 }, async () => {
+  const { be, did, pull, editAndPush, read } = await synced()
+  const words = { en: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Pasted in the app.' }] }] } }
+  be.page('contact').item.page_sections.push({ $uuid: '0192f00a-0000-7000-8000-00000000beef', type: 'Quote', content: words })
+  await did(pull)
+  assert.match(read('pages/contact/quote.md'), /Pasted in the app\./)
+  for (const file of ['pages/home/intro.md', 'pages/contact/quote.md', 'pages/contact/quote.md']) {
+    const { exitCode, output } = await editAndPush(file)
+    assert.equal(exitCode, 0, output)
+    assert.doesNotMatch(output, /by someone else/)
+  }
+  assert.match(JSON.stringify(be.page('contact').item.page_sections.at(-1)), /Pasted in the app\..*Line 2.*Line 3/)
+})

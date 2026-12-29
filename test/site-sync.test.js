@@ -551,11 +551,25 @@ test('heldTokens: ⭐ an option the app added to a section we sent unchanged is 
   const sent = asStored(siteDoc([held('cta', 'x'), held('pricing', 'y')]))
   const itemVersions = { 'U-home': 'h1', 'U-cta': 'c2', 'U-pricing': 'p1' }
   const unchanged = new Set(['unit:pages/home/page.yml', 'unit:pages/home/cta.md', 'unit:pages/home/pricing.md'])
-  const t = heldTokens({ sent, written: sent, version: 'V2', itemVersions, held: prior, unchanged })
+  const written = structuredClone(sent)
+  written.pages[0].page_sections[0].params = { columns: 3 }
+  delete sent.pages[0].page_sections[0].params // our file has no option to send
+  const t = heldTokens({ sent, written, version: 'V2', itemVersions, held: prior, unchanged })
   assert.deepEqual([t.itemVersions, t.kept, t.version], [prior, ['pages/home/cta.md'], null])
   // CONTROL: the same answer to a section we had changed is our own edit, stored.
-  const edited = heldTokens({ sent, written: sent, version: 'V2', itemVersions, held: prior, unchanged: new Set() })
+  const edited = heldTokens({ sent, written, version: 'V2', itemVersions, held: prior, unchanged: new Set() })
   assert.deepEqual([edited.itemVersions, edited.kept, edited.version], [itemVersions, [], 'V2'])
+})
+
+test('heldTokens: ⭐ a section that says no more than we sent is ours, though its version moved: the push gave it its name', () => {
+  // What a pull leaves of a section pasted in the app: its file has a name, and the site's copy none until a push.
+  const written = asStored(siteDoc([held('cta', 'x'), held('pricing', 'y')]))
+  const sent = structuredClone(written)
+  for (const key of ['params', 'theme_override']) delete sent.pages[0].page_sections[0][key] // which a backend may answer, empty
+  const itemVersions = { 'U-home': 'h1', 'U-cta': 'c2', 'U-pricing': 'p1' }
+  const unchanged = new Set(['unit:pages/home/page.yml', 'unit:pages/home/cta.md', 'unit:pages/home/pricing.md'])
+  const t = heldTokens({ sent, written, version: 'V2', itemVersions, held: prior, unchanged })
+  assert.deepEqual([t.itemVersions, t.kept, t.version], [itemVersions, [], 'V2'])
 })
 
 test('heldTokens: ⭐ sections the site has in another order are held, and the site’s own version is not', () => {

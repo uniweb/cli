@@ -263,6 +263,15 @@ function writtenAsSent(sent, written) {
 }
 
 /**
+ * …and nothing more, as sent or as cleaned: a copy that says no more than we sent holds nobody else's
+ * addition. A field with nothing in it (`params: {}`, `theme_override: null`) says nothing.
+ */
+function writtenOnlyAsSent(sent, written) {
+  const says = (unit) => JSON.stringify(canonicalUnit(unit), (_key, v) => (v === null || (typeof v === 'object' && !Object.keys(v).length) ? undefined : v))
+  return [sent, cleanedRecord(sent)].some((said) => says(said) === says(written))
+}
+
+/**
  * The post-write tokens a site-content push may bank: only those that describe
  * content this copy HOLDS.
  *
@@ -322,7 +331,13 @@ function writtenAsSent(sent, written) {
  *   - ⛔ a unit was compared on the keys our file sends, so what the app ADDED to one went unseen: the
  *     draft switch of a page, an option on a section with none. Its version was banked as ours, and the
  *     next push read as "only you changed it", and took the addition out. So an item this push stated as
- *     it was at the last sync (`unchanged`) is ours only while its version is the one we held.
+ *     it was at the last sync (`unchanged`) is ours only while its version is the one we held, or while
+ *     the site's copy says nothing more than we sent.
+ *
+ * ⭐ That last case is a push's own doing. The files say a little more than the app does of what a pull has just
+ * taken: a section pasted in the app has no name there, and a push gives it the one its file has. ⛔ Until
+ * 2026-12-29 that was read as someone else's change: the push said so, kept the version from before, and the
+ * developer's next edit of the section was refused as changed on both sides.
  *
  * ⛔ Until then only units were compared, and every other item's version was banked as
  * the backend returned it — harmless only while none of them was ever sent.
@@ -369,7 +384,9 @@ export function heldTokens({ sent, written, version = null, itemVersions = null,
     const key = there === null ? theirKey : `unit:${unit}`
     const mine = ours.get(key)
     const now = itemVersions?.[item.uuid]
-    const changedThere = Boolean(unchanged?.has(key) && prior[item.uuid] && now && now !== prior[item.uuid])
+    const changedThere = Boolean(
+      unchanged?.has(key) && prior[item.uuid] && now && now !== prior[item.uuid] && !(mine && writtenOnlyAsSent(mine.record, item.record))
+    )
     if (mine && !changedThere && same(key, mine.record, item.record)) {
       if (unit) held.push(unit)
       const token = itemVersions?.[item.uuid] ?? prior[item.uuid]
