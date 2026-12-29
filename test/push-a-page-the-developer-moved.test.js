@@ -113,13 +113,14 @@ test('⭐ both edited one section of it: refused, naming the file as it is calle
 })
 
 test('⭐ its owner deleted it: a push doesn’t bring it back under the new name, and git asks the developer which', { timeout: 120_000 }, async () => {
-  const { repo, be, did, run, push, pull, movePage, order, idOf, names, line } = await arranged()
+  const { repo, site, be, did, run, read, push, pull, movePage, order, idOf, names, line } = await arranged()
   const page = idOf('contact')
   be.remove(be.page('contact'))
   movePage('contact', 'reach-us')
   order('home', 'about', 'reach-us', 'press')
   line('pages/reach-us/more.md')
   const before = names()
+  const mine = read('site.yml')
   for (let i = 0; i < 2; i++) {
     const r = await run(push)
     assert.equal(r.exitCode, 1, r.output)
@@ -128,7 +129,10 @@ test('⭐ its owner deleted it: a push doesn’t bring it back under the new nam
     assert.deepEqual(names(), before)
   }
   assert.equal((await run(pull)).exitCode, 1, 'deleted there and renamed here')
+  // Said in the menu as well: the site's list names neither, and theirs its new name.
+  assert.match(read('site.yml'), /<<<<<<< .*\npages: \[home, about, reach-us, press\]\n=======\npages: \[home, about, press\]\n>>>>>>>/)
   // They keep it, knowing: it is a page of theirs now, and a new one.
+  w(site, 'site.yml', mine)
   git(repo, 'add', '-A')
   git(repo, 'commit', '-qm', 'keep the page')
   await did(push)

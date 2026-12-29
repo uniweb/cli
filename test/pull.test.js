@@ -278,7 +278,7 @@ test('pull projects the site-content lane (pages + sections + config) from a moc
       yaml.load(readFileSync(join(dir, 'site.yml'), 'utf8')).name,
       'Pulled'
     )
-    // page + section projected; page.yml stays clean (identity → .uniweb/ index)
+    // page + section projected; page.yml stays clean
     const pageYml = yaml.load(
       readFileSync(join(dir, 'pages/home/page.yml'), 'utf8')
     )
@@ -288,12 +288,11 @@ test('pull projects the site-content lane (pages + sections + config) from a moc
     assert.equal(pageYml.uuid, undefined)
     assert.equal(pageYml.ids, undefined)
     assert.ok(existsSync(join(dir, 'pages/home/hero.md')))
-    // uuids recorded in the gitignored index instead
-    const index = JSON.parse(
-      readFileSync(join(dir, '.uniweb/pull-index.json'), 'utf8')
-    )
-    assert.equal(index.items.P1, join('pages', 'home'))
-    assert.equal(index.items.S1, join('pages', 'home', 'hero.md'))
+    // …which page and section each one is, `sync.json` says, by where the files have it
+    const [state] = Object.values(JSON.parse(readFileSync(join(dir, 'sync.json'), 'utf8')).backends)
+    assert.equal(state.items['pages/home/page.yml'], 'P1')
+    assert.equal(state.items['pages/home/hero.md'], 'S1')
+    assert.equal(existsSync(join(dir, '.uniweb/pull-index.json')), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

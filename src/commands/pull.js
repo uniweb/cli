@@ -139,6 +139,8 @@ import {
   nestedBase,
   recordNestedPins,
   takeSyncPoint,
+  strayFiles,
+  bringStrays,
   snapshotFiles,
   changedInFiles,
   filesDifferFrom,
@@ -1384,6 +1386,9 @@ export async function pull(args = [], deps = {}) {
   let outsideLanguages = []
   // A `blueprint.yml` the pull left as it was, and why (`@uniweb/build/uwx`, `writePulledBlueprint`).
   let blueprintKept = null
+  // In a repository, each page's directory the app moved, by its path in the project: what git doesn't hold
+  // follows it once the merge is made (`strayFiles`).
+  let movedPages = []
   // What the files say more of than the backend holds, with nothing changed there: written as they say it.
   let own = null
   try {
@@ -1476,6 +1481,7 @@ export async function pull(args = [], deps = {}) {
         priorItems,
         priorQueries
       })
+      if (standIn) movedPages = report.renamed.map(({ from, to }) => ({ from: standIn.inProject(from), to: standIn.inProject(to) }))
       wrote.push(...report.pages, ...report.sections, ...report.layout)
       removed.push(
         ...(report.deleted || []),
@@ -1499,9 +1505,9 @@ export async function pull(args = [], deps = {}) {
         const held = leftOutOfPush(heldPages).flatMap((h) => h.uuids || [])
         writeHeldUnits(projDir, client.origin, await heldUnitBaseline(projDir, client.origin, {
           held,
-          // Where this copy kept each item before the pull, over where the backend keeps it — the same
-          // place for a page the app did not move, and the one a `sync.json` without items still has.
-          itemUuids: { ...collectUnitUuids(siteDoc), ...priorItems },
+          // Where the files keep each item now, over where the backend keeps it — the same place but for a
+          // page the pull held, and the one a `sync.json` without items still has.
+          itemUuids: { ...collectUnitUuids(siteDoc), ...report.items },
           ...(declarations.size ? { declarations } : {}),
           fields
         }), held)
@@ -1747,6 +1753,8 @@ export async function pull(args = [], deps = {}) {
           }
           if (!result) result = mergeStopper(repo, made.commit, { roots })
         }
+        // What git doesn't hold in each directory that moves, listed while it is there.
+        const strays = result ? [] : strayFiles(movedPages)
         if (!result) {
           for (const n of subs) {
             n.result = force
@@ -1832,6 +1840,12 @@ export async function pull(args = [], deps = {}) {
             merge.changed.push(...changed.map(([st, p]) => [st, fromSite(posix.join(n.at, p))]))
           }
           writeSyncPoint(siteDir, client.origin, made.commit)
+          // ⭐ And what git doesn't hold follows the page its owner moved. (A file the system keeps there for
+          // itself, `.DS_Store`, goes too, with nothing to say of it.)
+          const { brought, left } = bringStrays(strays)
+          const said = (paths) => paths.map((p) => relative(siteDir, p).split(sep).join('/')).filter((p) => !posix.basename(p).startsWith('.'))
+          merge.changed.push(...said(brought).map((p) => ['R', p]))
+          merge.leftBehind = said(left)
         }
       }
       // ⭐ What this pull wrote where the repository ignores it travels in no commit — media
@@ -1990,6 +2004,11 @@ export async function pull(args = [], deps = {}) {
         for (const p of ahead.slice(0, 12)) note(`  ${p}`)
         if (ahead.length > 12) note(`  … and ${ahead.length - 12} more`)
       }
+    }
+    if (merge.leftBehind?.length) {
+      note(`${merge.leftBehind.length} file(s) git doesn't hold are still where their page was — another file has the name where it is now, or the system would not move it:`)
+      for (const p of merge.leftBehind.slice(0, 12)) note(`  ${p}`)
+      if (merge.leftBehind.length > 12) note(`  … and ${merge.leftBehind.length - 12} more`)
     }
     if (merge.keptAsWritten?.length) {
       note(`${merge.keptAsWritten.length} file(s) differ from ${client.origin}'s only in how they are written, and are left as they are:`)

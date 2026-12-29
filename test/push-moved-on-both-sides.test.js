@@ -236,12 +236,14 @@ test('⭐ beside a mounted folder no pull can write into, the order the owner ga
 })
 
 test('⭐ a new page where the app moved one from is a new page, and no push names one item twice', { timeout: 120_000 }, async () => {
-  const { be, site, did, pull, push, newPage, has } = await arranged()
+  const { be, site, did, pull, push, newPage, has, order, read } = await arranged()
   be.putUnder('contact', 'about')
   const moved = be.page('contact').item.$uuid
   await did(pull)
   assert.equal(has('pages/contact'), false)
+  assert.match(read('site.yml'), /pages: \[home, about, press\]/)
   newPage('contact')
+  order('home', 'about', 'contact', 'press')
   await did(push)
   assert.equal(be.outline(), 'home about(team jobs contact) contact press')
   assert.equal(be.page('about').item.$children.at(-1).$uuid, moved)

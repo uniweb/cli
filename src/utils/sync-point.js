@@ -43,6 +43,8 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -500,7 +502,7 @@ export function nestedBase(repo, siteBase, { at, sub, roots }) {
  *   one a commit of them is made onto (null: none, an unrelated history)
  * @param {number} [opts.above] - how many directories above the repository's top to mirror: as far
  *   as the site's relative paths climb (`levelsAboveRepository`, `utils/site-roots.js`)
- * @returns {{ siteDir: string, commit: Function, changes: Function, placeIgnored: Function, close: Function }}
+ * @returns {{ siteDir: string, inProject: (path: string) => string, commit: Function, changes: Function, placeIgnored: Function, close: Function }}
  */
 export function openStandIn(repo, { roots, rev, nested = [], above = 0 }) {
   // ⭐ A root is named relative to the site and held by the repository, so one outside the site's
@@ -603,11 +605,8 @@ export function openStandIn(repo, { roots, rev, nested = [], above = 0 }) {
         if (name === '.git' && subs.some((n) => n.at === rel)) continue
         if (r === inSite('.uniweb')) {
           // This copy's own state, for the projection to read and write — taken back by the
-          // caller. Not the rename index: it names paths in the working tree, not in `rev`.
-          cpSync(real, stand, {
-            recursive: true,
-            filter: (src) => src !== join(real, 'pull-index.json')
-          })
+          // caller.
+          cpSync(real, stand, { recursive: true })
           continue
         }
         if (r === inSite('sync.json')) {
@@ -680,6 +679,13 @@ export function openStandIn(repo, { roots, rev, nested = [], above = 0 }) {
     }
 
     const siteDir = sitePath ? join(root, sitePath) : root
+
+    /** Where a path of the stand-in is in the project. */
+    const realRoot = realpathSync(root)
+    const inProject = (path) => {
+      const top = [root, realRoot].find((t) => path.startsWith(t + sep))
+      return top ? join(repo.top, path.slice(top.length)) : path
+    }
 
     /**
      * Commit the roots as the stand-in now holds them, onto `rev`'s tree — or report that
@@ -806,7 +812,7 @@ export function openStandIn(repo, { roots, rev, nested = [], above = 0 }) {
     }
     const held = (paths) => heldIn(at, paths)
 
-    return { siteDir, commit, changes, placeIgnored, close }
+    return { siteDir, inProject, commit, changes, placeIgnored, close }
   } catch (err) {
     close()
     throw err
@@ -874,6 +880,10 @@ export function mergeStopper(repo, commit, { roots = [] } = {}) {
  * the merge is done (`--autostash`); a conflict leaves git's own state for a person to
  * settle, as any merge does.
  *
+ * ⭐ A file one side adds to a directory the other renamed follows it: a section a developer writes on a page
+ * its owner renames in the app, or the other way round. ⛔ Until 2026-12-29 git stopped on it, as it does by
+ * default ("file location"), and left the person to say what neither side disagreed on.
+ *
  * `roots`, the site's roots, so what is in the way is looked for in each one outside its folder too.
  *
  * @returns {{ ok: true, conflicted: string[] } | { ok: false, reason: string, paths?: string[] }}
@@ -886,7 +896,7 @@ export function mergeSyncPoint(repo, commit, { message, roots = [] }) {
   // merge is going ahead, or it would be gone with nothing put back.
   for (const u of inTheWay) rmSync(join(repo.top, u.path))
   try {
-    git(repo.top, ['merge', '--autostash', '--no-edit', '--no-verify', '--allow-unrelated-histories', '-m', message, commit])
+    git(repo.top, ['-c', 'merge.directoryRenames=true', 'merge', '--autostash', '--no-edit', '--no-verify', '--allow-unrelated-histories', '-m', message, commit])
     // ⛔ THE MERGE IS MADE, AND IT MAY STILL HAVE LEFT CONFLICTS. `--autostash` exits 0 when
     // the uncommitted work it set aside cannot be put back over what the merge brought: the
     // files then hold conflict markers, unmerged, and git keeps that work in the stash too.
@@ -898,6 +908,99 @@ export function mergeSyncPoint(repo, commit, { message, roots = [] }) {
     const conflicted = zlist(git(repo.top, ['diff', '--name-only', '-z', '--diff-filter=U']))
     if (conflicted.length) return { ok: true, conflicted }
     return { ok: false, reason: 'git', detail: gitError(err) }
+  }
+}
+
+/**
+ * ⭐ WHAT GIT DOESN'T HOLD FOLLOWS ITS DIRECTORY TOO, which a merge moves without it: a section not committed yet,
+ * a draft, media the repository ignores. They are listed before the merge, while each is in the directory that
+ * is about to move, and brought after it (`bringStrays`).
+ *
+ * ⛔ Until 2026-12-29 they stayed behind, and the next push read what was left as a page: an empty one, or one
+ * of that section alone, at the address the page's owner had just given up.
+ *
+ * @param {Array<{ from: string, to: string }>} moves - each directory the pull moves, by its path here; one
+ *   inside another says for its own files
+ * @returns {Array<{ from: string, to: string }>} each file, and where it goes
+ */
+export function strayFiles(moves) {
+  const out = new Map()
+  for (const { from, to } of [...moves].sort((a, b) => a.from.length - b.from.length)) {
+    if (!isDirectory(from)) continue
+    // A path that ends in a slash is a repository of its own.
+    for (const p of zlist(git(from, ['ls-files', '--others', '-z']))) if (!p.endsWith('/')) out.set(join(from, p), join(to, p))
+  }
+  return [...out].map(([from, to]) => ({ from, to }))
+}
+
+/**
+ * Bring what `strayFiles` listed to where its directory is now — never over a file that is there, nor away from
+ * a path the merge has written — and remove each directory left with nothing. The merge is made by then, so one
+ * the system won't move is left where it is, and said.
+ *
+ * @param {Array<{ from: string, to: string }>} strays
+ * @returns {{ brought: string[], left: string[] }} each file, by where it is
+ */
+export function bringStrays(strays) {
+  const brought = []
+  const left = []
+  const move = (from, to) => {
+    try {
+      mkdirSync(dirname(to), { recursive: true })
+      moveFile(from, to)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const tracked = new Map()
+  const isTracked = (path) => {
+    const dir = dirname(path)
+    if (!tracked.has(dir)) tracked.set(dir, new Set(zlist(git(dir, ['ls-files', '-z']))))
+    return tracked.get(dir).has(basename(path))
+  }
+  // Each steps aside before any is set down: two pages that traded names trade their drafts.
+  const aside = []
+  strays.forEach(({ from, to }, i) => {
+    if (!occupied(from) || isTracked(from)) return
+    const at = join(dirname(from), `.uniweb-moving-${i}-${basename(from)}`)
+    if (move(from, at)) aside.push({ from, to, at })
+    else left.push(from)
+  })
+  for (const { from, to, at } of aside) {
+    if (!occupied(to) && move(at, to)) brought.push(to)
+    else left.push(move(at, from) ? from : at)
+  }
+  for (const { from } of aside.sort((a, b) => b.from.length - a.from.length)) removeEmptied(dirname(from))
+  return { brought, left }
+}
+
+// A file to another path, which may be on another disk: a mounted folder's.
+function moveFile(from, to) {
+  try {
+    renameSync(from, to)
+  } catch (err) {
+    if (err.code !== 'EXDEV') throw err
+    copyFileSync(from, to)
+    unlinkSync(from)
+  }
+}
+
+// Remove a directory that holds nothing, and each one above it that then holds nothing.
+function removeEmptied(dir) {
+  try {
+    rmdirSync(dir)
+  } catch {
+    return // it holds something, or is gone already
+  }
+  removeEmptied(dirname(dir))
+}
+
+const isDirectory = (path) => {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
   }
 }
 
