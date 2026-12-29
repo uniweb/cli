@@ -48,6 +48,7 @@ import {
   recoverUnbankedIdentity,
   recoverRecordsIdentity,
   heldTokens,
+  statedAsLastSynced,
   pulledItemVersions,
   describeStaleKeys,
   mergeBaseVersions,
@@ -306,30 +307,32 @@ test('TWO CONSECUTIVE PUSHES: item tokens come from the push response, not a pul
   const dir = tmpSite()
   const seen = []
   let round = 0
-  const sent = onePageSent()
+  // The section is edited before each push, so its version moves with each: a version is a hash of what
+  // an item says, and an item nobody changed keeps the one it had.
+  let sent
   const client = {
     origin: 'http://x',
-    updateSiteContent: async () => {
-      round += 1
-      return ok(
+    updateSiteContent: async () =>
+      ok(
         finalized([
           {
             index: 0,
             uuid: 'S1',
             changed: true,
             version: `V${round}`,
-            item_versions: { 'U-home': `h${round}`, 'U-intro': `t${round}` },
+            item_versions: { 'U-home': 'h1', 'U-intro': `t${round}` },
             document: asStored(sent)
           }
         ])
       )
-    }
   }
   const { report } = makeReport()
   const push = async () => {
     // What THIS push would send is what the cache holds when it starts — the same
     // read `push.js` does via readItemBaseVersions.
     seen.push(readItemBaseVersions(dir, ORIGIN)['U-intro'] ?? null)
+    round += 1
+    sent = siteDoc([held('intro', `hello ${round}`)])
     return pushSyncPackages({
       client,
       siteDir: dir,
@@ -348,7 +351,7 @@ test('TWO CONSECUTIVE PUSHES: item tokens come from the push response, not a pul
   // with no pull in between. Reading on pull alone is what made this `[null, null]`,
   // and the backend would then refuse push 2 naming records nobody touched.
   assert.deepEqual(seen, [null, 't1'])
-  assert.deepEqual(readItemBaseVersions(dir, ORIGIN), { 'U-home': 'h2', 'U-intro': 't2' })
+  assert.deepEqual(readItemBaseVersions(dir, ORIGIN), { 'U-home': 'h1', 'U-intro': 't2' })
   // The entity grain keeps working alongside it, in the same file.
   assert.deepEqual(readBaseVersions(dir, ORIGIN), { S1: 'V2' })
 })
@@ -523,7 +526,47 @@ test('heldTokens: with no document to compare against, nothing is banked and the
   const t = heldTokens({ sent: null, written: null, version: 'V1', itemVersions: { R: 't1' }, held: { R: 't0' } })
   // `itemVersions: null` is "leave the set as it is": a version banked unseen could
   // delete an item on the next push.
-  assert.deepEqual(t, { version: 'V1', itemVersions: null, held: [], kept: [], foreign: [] })
+  assert.deepEqual(t, { version: 'V1', itemVersions: null, held: [], kept: [], foreign: [], removed: [] })
+})
+
+// ─── what the site's owner did there is not in our files, and only a pull puts it there ───
+// ⛔ Until 2026-12-28 an answer lost the version of what the site had deleted, and took as ours the version of
+// what the app had added to: `push-keeps-what-the-app-did.test.js` has what each did on the push after.
+
+const prior = { 'U-home': 'h1', 'U-cta': 'c1', 'U-pricing': 'p1' }
+
+test('heldTokens: ⭐ a section the site deleted keeps the version we held, and is named', () => {
+  const sent = asStored(siteDoc([held('cta', 'x'), held('pricing', 'y')]))
+  const written = asStored(siteDoc([held('cta', 'x')]))
+  const t = heldTokens({ sent, written, version: 'V2', itemVersions: { 'U-home': 'h1', 'U-cta': 'c1' }, held: prior })
+  assert.deepEqual(t.itemVersions, prior)
+  assert.deepEqual([t.removed, t.kept, t.foreign], [['pages/home/pricing.md'], [], []])
+  assert.equal(t.version, null, 'the site is not as this copy has it')
+  // CONTROL: one we did not send is one we deleted, and is forgotten.
+  const ours = heldTokens({ sent: written, written, version: 'V2', itemVersions: { 'U-home': 'h1', 'U-cta': 'c1' }, held: prior })
+  assert.deepEqual([ours.itemVersions, ours.removed, ours.version], [{ 'U-home': 'h1', 'U-cta': 'c1' }, [], 'V2'])
+})
+
+test('heldTokens: ⭐ an option the app added to a section we sent unchanged is the site’s, not ours', () => {
+  const sent = asStored(siteDoc([held('cta', 'x'), held('pricing', 'y')]))
+  const itemVersions = { 'U-home': 'h1', 'U-cta': 'c2', 'U-pricing': 'p1' }
+  const unchanged = new Set(['unit:pages/home/page.yml', 'unit:pages/home/cta.md', 'unit:pages/home/pricing.md'])
+  const t = heldTokens({ sent, written: sent, version: 'V2', itemVersions, held: prior, unchanged })
+  assert.deepEqual([t.itemVersions, t.kept, t.version], [prior, ['pages/home/cta.md'], 'V2'])
+  // CONTROL: the same answer to a section we had changed is our own edit, stored.
+  const edited = heldTokens({ sent, written: sent, version: 'V2', itemVersions, held: prior, unchanged: new Set() })
+  assert.deepEqual([edited.itemVersions, edited.kept], [itemVersions, []])
+})
+
+test('statedAsLastSynced: ⭐ the items a document states as the last sync left them, and no new one', () => {
+  const last = siteDoc([held('cta', 'x'), held('pricing', 'y')])
+  const bases = { local: computeUnitHashes(last), items: {} }
+  const now = siteDoc([held('cta', 'x'), held('pricing', 'edited'), held('news', 'new')])
+  const stated = statedAsLastSynced(now, bases)
+  assert.equal(stated.has('unit:pages/home/cta.md'), true)
+  assert.equal(stated.has('unit:pages/home/pricing.md'), false)
+  assert.equal(stated.has('unit:pages/home/news.md'), false)
+  assert.deepEqual(statedAsLastSynced(null, bases), new Set())
 })
 
 // ─── every Section, not only units — a version held is what a push deletes by ─────
@@ -3784,13 +3827,34 @@ test('⭐ a unit the backend no longer holds leaves the item map; a path banked 
   rmSync(dir, { recursive: true, force: true })
 })
 
-test('⭐ the query map is the document\'s queries, whole; a document without them leaves it as it is', () => {
+test('⭐ after a push, a unit the site removed and these files still state keeps its `$uuid`; a pull lets it go', () => {
+  const dir = tmpSite()
+  bind(dir, 'SITE')
+  const stated = unitDoc([['home', 'P1', [['welcome', 'S1']]], ['about', 'P2', [['team', 'S2']]]])
+  const answer = unitDoc([['home', 'P1', [['welcome', 'S1']]]])
+  seedMap(dir, 'items', { ...collectUnitUuids(stated), 'pages/home/deleted-here.md': 'S9' })
+  // ⛔ From 2026-11-13 to 2026-12-28 these left with the answer, and the next push sent the page as new.
+  writeItemUuidsFrom(dir, ORIGIN, answer, { stated })
+  assert.deepEqual(Object.values(readItemUuids(dir, ORIGIN)).sort(), Object.values(collectUnitUuids(stated)).sort())
+  writeItemUuidsFrom(dir, ORIGIN, answer)
+  assert.deepEqual(Object.values(readItemUuids(dir, ORIGIN)).sort(), Object.values(collectUnitUuids(answer)).sort())
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('⭐ the query map is the document\'s queries, whole, and none where a site has none', () => {
   const dir = tmpSite()
   bind(dir, 'SITE')
   seedMap(dir, 'queries', { articles: 'Q1', gone: 'Q9' })
-  writeQueryUuidsFrom(dir, ORIGIN, { queries: [{ name: 'articles', $uuid: 'Q1' }, { name: 'people', $uuid: 'Q2' }] })
+  const both = { info: { name: 'S' }, queries: [{ name: 'articles', $uuid: 'Q1' }, { name: 'people', $uuid: 'Q2' }] }
+  writeQueryUuidsFrom(dir, ORIGIN, both)
   assert.deepEqual(readQueryUuids(dir, ORIGIN), { articles: 'Q1', people: 'Q2' })
+  // CONTROL: a document that is not a whole site's says nothing about them.
   writeQueryUuidsFrom(dir, ORIGIN, { pages: [] })
   assert.deepEqual(readQueryUuids(dir, ORIGIN), { articles: 'Q1', people: 'Q2' })
+  // The site has none left: after a push that states them, they keep their `$uuid`s; after a pull they go.
+  writeQueryUuidsFrom(dir, ORIGIN, { info: { name: 'S' } }, { stated: both })
+  assert.deepEqual(readQueryUuids(dir, ORIGIN), { articles: 'Q1', people: 'Q2' })
+  writeQueryUuidsFrom(dir, ORIGIN, { info: { name: 'S' } })
+  assert.deepEqual(readQueryUuids(dir, ORIGIN), {})
   rmSync(dir, { recursive: true, force: true })
 })

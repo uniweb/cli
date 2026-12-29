@@ -100,6 +100,7 @@ import {
   deploymentFields,
   entityHashes,
   rebankSyncHashes,
+  readQueryUuids,
   writeQueryUuidsFrom,
   mergeBaseVersions,
   writeItemBaseVersions,
@@ -1164,6 +1165,8 @@ export async function pull(args = [], deps = {}) {
   // …and the identity it held, by the paths its files keep each item at: where a held page is found in
   // them though the app moved it (`heldUnitBaseline`). Read before the pull replaces it.
   const priorItems = readItemUuids(siteDir, client.origin)
+  // …and the queries it had synced: one the site no longer has was removed in the app.
+  const priorQueries = readQueryUuids(siteDir, client.origin)
   const cacheHolds = etagsHold(siteDir, client.origin, repo)
   let etagContent = cache.content
   let etagFolder = cache.folder
@@ -1466,9 +1469,11 @@ export async function pull(args = [], deps = {}) {
         writableMounts: mounts.writable,
         // The keys this deployment's page Section takes: `subroutes` is the pull's to remove only where it is one.
         pageFields: fields?.pageFields ?? null,
+        settingsFields: fields?.settingsFields ?? null,
         // Where each page was before this pull, read before its identity merged the pulled document's
         // in (`writeItemUuidsFrom`, above): a page the app moved is found where the files keep it.
-        priorItems
+        priorItems,
+        priorQueries
       })
       wrote.push(...report.pages, ...report.sections, ...report.layout)
       removed.push(

@@ -291,7 +291,21 @@ function writtenAsSent(sent, written) {
  *   - an item we sent that it kept for someone else → the version we held, for OUR content;
  *   - an item it holds that we did not send → the version we held, if we had seen it, and
  *     none if we had not (a unit of it is `foreign`);
- *   - an item we held that it no longer holds → none: the push deleted it, or the site did.
+ *   - an item we sent that it no longer holds → the version we held: the site removed it, and
+ *     our files still have it (a unit of it is `removed`);
+ *   - an item we held, and did not send, that it no longer holds → none: the push deleted it.
+ *
+ * ⭐ ONLY A PULL TAKES THE SITE'S CHANGES INTO THE FILES, so an answer is never read as if it had
+ * [Diego, 2026-11-12: a removal in the app is the owner's edit]. Two ways it was, until 2026-12-28, and
+ * both undid the owner's work on the SECOND push, exit 0 (measured on a local backend, with the released
+ * CLI, by push and by publish):
+ *
+ *   - ⛔ a page, a section or a query the site had removed lost its version here and its `$uuid` in
+ *     `sync.json`, so the next push sent the files' copy as a new one, and it came back;
+ *   - ⛔ a unit was compared on the keys our file sends, so what the app ADDED to one went unseen: the
+ *     draft switch of a page, an option on a section with none. Its version was banked as ours, and the
+ *     next push read as "only you changed it", and took the addition out. So an item this push stated as
+ *     it was at the last sync (`unchanged`) is ours only while its version is the one we held.
  *
  * ⛔ Until then only units were compared, and every other item's version was banked as
  * the backend returned it — harmless only while none of them was ever sent.
@@ -309,14 +323,17 @@ function writtenAsSent(sent, written) {
  * @param {string|null} [p.version] - the entity's post-write version
  * @param {Object<string,string>|null} [p.itemVersions] - the post-write version of every item
  * @param {Object<string,string>} [p.held] - the versions this copy held before the push
+ * @param {Set<string>|null} [p.unchanged] - the items this push stated as this copy last synced them,
+ *   by key (`statedAsLastSynced`)
  * @returns {{ version: string|null, itemVersions: Object<string,string>|null,
- *   held: string[], kept: string[], foreign: string[] }} `itemVersions`: the versions
+ *   held: string[], kept: string[], foreign: string[], removed: string[] }} `itemVersions`: the versions
  *   this copy now holds, or null to leave them as they were; `held`: units the backend
  *   holds as we sent them; `kept`: units it kept someone else's content for;
- *   `foreign`: units it holds that we did not send. All paths.
+ *   `foreign`: units it holds that we did not send; `removed`: units we sent that the site no
+ *   longer holds. All paths.
  */
-export function heldTokens({ sent, written, version = null, itemVersions = null, held: before = {} }) {
-  if (!sent || !written) return { version, itemVersions: null, held: [], kept: [], foreign: [] }
+export function heldTokens({ sent, written, version = null, itemVersions = null, held: before = {}, unchanged = null }) {
+  if (!sent || !written) return { version, itemVersions: null, held: [], kept: [], foreign: [], removed: [] }
   const prior = before && typeof before === 'object' ? before : {}
   const ours = siteItemsByKey(sent)
   const theirs = siteItemsByKey(written)
@@ -330,7 +347,9 @@ export function heldTokens({ sent, written, version = null, itemVersions = null,
     if (!item.uuid) continue
     const unit = key.startsWith('unit:') ? key.slice('unit:'.length) : null
     const mine = ours.get(key)
-    if (mine && same(key, mine.record, item.record)) {
+    const now = itemVersions?.[item.uuid]
+    const movedThere = Boolean(unchanged?.has(key) && prior[item.uuid] && now && now !== prior[item.uuid])
+    if (mine && !movedThere && same(key, mine.record, item.record)) {
       if (unit) held.push(unit)
       const token = itemVersions?.[item.uuid] ?? prior[item.uuid]
       if (token) items[item.uuid] = token
@@ -339,13 +358,38 @@ export function heldTokens({ sent, written, version = null, itemVersions = null,
     if (unit) (mine ? kept : foreign).push(unit)
     if (prior[item.uuid]) items[item.uuid] = prior[item.uuid]
   }
+  // By `$uuid`, since a page renamed or moved there is under another key and still held.
+  const there = new Set([...theirs.values()].map((item) => item.uuid))
+  const removed = []
+  for (const [key, { uuid }] of ours) {
+    if (!uuid || there.has(uuid)) continue
+    if (prior[uuid]) items[uuid] = prior[uuid]
+    if (key.startsWith('unit:')) removed.push(key.slice('unit:'.length))
+  }
   return {
-    version: foreign.length ? null : version,
+    version: foreign.length || removed.length ? null : version,
     itemVersions: itemVersions ? items : null,
     held: held.sort(),
     kept: kept.sort(),
-    foreign: foreign.sort()
+    foreign: foreign.sort(),
+    removed: removed.sort()
   }
+}
+
+/**
+ * The items a document states as this copy last synced them, by key (`siteItemsByKey`): each hashed as
+ * `unitBases` holds it. One with no base is not among them — it is new, or was never banked.
+ *
+ * @param {object|null} doc - the site-content document a push sends
+ * @param {{ local: object, items: object }} bases - `readUnitBases`, before the push re-bases them
+ * @returns {Set<string>}
+ */
+export function statedAsLastSynced(doc, bases) {
+  const out = new Set()
+  if (!doc) return out
+  for (const [path, hash] of Object.entries(computeUnitHashes(doc))) if (bases.local[path] === hash) out.add(`unit:${path}`)
+  for (const [key, hash] of Object.entries(itemHashes(doc))) if (bases.items[key] === hash) out.add(key)
+  return out
 }
 
 /**
@@ -1431,14 +1475,19 @@ export function writeQueryUuids(siteDir, backend, map) {
 /**
  * The query declarations' identity, by name, from a document the backend handed back (a pull's site
  * content, or the one a push stored): written WHOLE, so a query removed in the app leaves with its
- * `$uuid`. A document that carries no `queries` at all leaves the map as it is.
+ * `$uuid`, the last one included: a site with none carries no `queries`. ⛔ Until 2026-12-28 that one kept
+ * its `$uuid`, and a query of its name was refused on every push after. A document that is not a whole
+ * site's, with no `info`, says nothing about them.
  *
  * ⛔ Until 2026-11-13 it was merged, so a query removed in the app kept its `$uuid`, and a new one of the
  * same name took it on the next push: the failure `writeFolderPlacements` describes for a folder entry.
+ *
+ * ⭐ After a push, `stated` is the document it sent, and a query it states keeps the `$uuid` it was sent
+ * with, whatever the site did to it (`writeItemUuidsFrom` says why).
  */
-export function writeQueryUuidsFrom(siteDir, backend, doc) {
-  if (!Array.isArray(doc?.queries)) return
-  setBackendMap(siteDir, backend, 'queries', collectQueryUuids(doc))
+export function writeQueryUuidsFrom(siteDir, backend, doc, { stated = null } = {}) {
+  if (!Array.isArray(doc?.queries) && !doc?.info) return
+  setBackendMap(siteDir, backend, 'queries', { ...collectQueryUuids(stated), ...collectQueryUuids(doc) })
 }
 // Placements a recovery found missing, beside the ones this copy holds (`recoverRecordsIdentity`).
 export function writeFolderItemUuids(siteDir, backend, map) {
@@ -1599,11 +1648,17 @@ export function writeItemUuids(siteDir, backend, map) {
  * its `$uuid` under its path, and a new one made at that path took it on the next push: the failure
  * `writeFolderPlacements` describes for a folder entry, where the backend re-created the removed row
  * under the old id. A document with no units leaves the map as it is.
+ *
+ * ⭐ A PUSH TAKES NOTHING OUT OF THE FILES, so after one a unit the site removed is still in them, and
+ * keeps its `$uuid`: `stated` is the document the push sent. Named so, with the version held
+ * (`heldTokens`), the next push states it as the last did, and the deletion stands; a pull, which takes it
+ * out of the files, passes none. ⛔ From 2026-11-13 to 2026-12-28 it left the map after a push too, and
+ * the next one sent the files' copy with no `$uuid`: a new page, where the owner had deleted it.
  */
-export function writeItemUuidsFrom(siteDir, backend, doc) {
+export function writeItemUuidsFrom(siteDir, backend, doc, { stated = null } = {}) {
   const now = collectUnitUuids(doc)
   if (!Object.keys(now).length) return
-  const held = new Set(Object.values(now))
+  const held = new Set([...Object.values(now), ...(stated ? Object.values(collectUnitUuids(stated)) : [])])
   const kept = Object.entries(readItemUuids(siteDir, backend)).filter(([, uuid]) => held.has(uuid))
   setBackendMap(siteDir, backend, 'items', { ...Object.fromEntries(kept), ...now })
 }
@@ -3058,7 +3113,7 @@ export async function pushSyncPackages({
   // losses banking everything caused). What the backend kept for someone else is
   // collected here, to re-base attribution and to say so.
   const sentSiteDoc = siteContent ? entityDocFromUwx(siteContent.buffer) : null
-  const notHeld = { kept: [], foreign: [] }
+  const notHeld = { kept: [], foreign: [], removed: [] }
   // ⭐ WHAT THE BACKEND REMOVED, beside the file it came from. A backend that cleans each
   // rich-text write to the vocabulary answers what it took out of each item
   // (`finalized[].cleaned`). The push never writes the returned document over the file, so the
@@ -3079,18 +3134,20 @@ export async function pushSyncPackages({
       }))
     )
   const harvestSiteContent = (finalized) => {
+    // Read before `settleSiteContent` moves the bases on to this push.
+    const unchanged = statedAsLastSynced(sentSiteDoc, readUnitBases(siteDir, client.origin))
     for (const f of finalized || []) {
       const held = heldTokens({
         sent: sentSiteDoc,
         written: f.document,
         version: f.version,
         itemVersions: f.itemVersions,
-        held: heldItemVersions ?? readItemBaseVersions(siteDir, client.origin)
+        held: heldItemVersions ?? readItemBaseVersions(siteDir, client.origin),
+        unchanged
       })
       harvest([{ ...f, version: held.version }])
       if (held.itemVersions) heldItemVersions = held.itemVersions
-      notHeld.kept.push(...held.kept)
-      notHeld.foreign.push(...held.foreign)
+      for (const kind of Object.keys(notHeld)) notHeld[kind].push(...held[kind])
     }
   }
   // The backend's post-write copy of the site-content document, kept for the
@@ -3112,7 +3169,7 @@ export async function pushSyncPackages({
     // unique. Without it every push after the first re-sends the whole `collections`
     // section uuid-less and is refused.
     if (siteFinalizedDoc) {
-      writeQueryUuidsFrom(siteDir, client.origin, siteFinalizedDoc)
+      writeQueryUuidsFrom(siteDir, client.origin, siteFinalizedDoc, { stated: sentSiteDoc })
       // ⭐ THE SERVICES THIS COPY NOW HOLDS, `{ name: $uuid }`: those the push stated and
       // those held before, as the site returned them (`heldServices`). A service added on
       // the site since this copy's last pull is left out — held, the next push would state
@@ -3150,10 +3207,10 @@ export async function pushSyncPackages({
     const theirs = siteFinalizedDoc?.pages ? siteFinalizedDoc : null
     if (theirs) {
       patch.remote = computeUnitHashes(theirs)
-      // A unit the backend kept for someone else is not agreed state: its remote base
-      // stays where it was, so a refusal names it as changed upstream.
+      // A unit the backend kept for someone else, or no longer holds, is not agreed state: its
+      // remote base stays where it was, so a refusal names it as changed or removed upstream.
       const before = readUnitBases(siteDir, client.origin).remote
-      for (const path of notHeld.kept) {
+      for (const path of [...notHeld.kept, ...notHeld.removed]) {
         if (before[path]) patch.remote[path] = before[path]
         else delete patch.remote[path]
       }
@@ -3162,9 +3219,9 @@ export async function pushSyncPackages({
     // The backend's post-write document carries `$uuid` per item at every nesting
     // level, so the push that just landed also re-arms identity for the next one.
     // An item that no longer exists must not keep a uuid that would re-target something
-    // else, so a unit the document no longer holds leaves the map (`writeItemUuidsFrom`).
-    // ⛔ This said "replaced wholesale" while the write merged, and those uuids stayed.
-    if (theirs) writeItemUuidsFrom(siteDir, client.origin, theirs)
+    // else, so a unit this push deleted leaves the map; one the site removed, and these files
+    // still state, stays until a pull (`writeItemUuidsFrom`).
+    if (theirs) writeItemUuidsFrom(siteDir, client.origin, theirs, { stated: sentSiteDoc })
     else {
       // ⛔ BANKING IS BEST-EFFORT AND ITS FAILURE USED TO BE SILENT — say it here,
       // because the cost lands two commands away and names something else.
@@ -3388,11 +3445,12 @@ export async function pushSyncPackages({
       .filter(([, uuid]) => heldIds.has(uuid))
       .map(([path]) => path)
   )
+  // Named by the file it is in here, not by its id (`unitFilesOf`).
+  const filesNamed = (units) => [...new Set(units.map((p) => (p === 'site.yml' ? p : unitFilesOf(siteDir, p)[0] || p)))].sort().join(', ')
   const othersChanged = [...notHeld.kept, ...notHeld.foreign].filter((p) => !heldAt.has(p))
-  if (othersChanged.length) {
-    // Named by the file it is in here, not by its id (`unitFilesOf`).
-    const paths = [...new Set(othersChanged.map((p) => (p === 'site.yml' ? p : unitFilesOf(siteDir, p)[0] || p)))].sort()
-    note(`Changed on the backend by someone else, not in your files yet: ${paths.join(', ')}`)
+  if (othersChanged.length) note(`Changed on the backend by someone else, not in your files yet: ${filesNamed(othersChanged)}`)
+  if (notHeld.removed.length) note(`Removed on the backend by someone else, still in your files: ${filesNamed(notHeld.removed)}`)
+  if (othersChanged.length || notHeld.removed.length) {
     note('Take them with `uniweb refresh` (or `uniweb pull`). Until then, pushing leaves them as they are.')
   }
   // ⛔ A DESIGNATION REFUSED AFTER THE WRITE FAILS THE PUSH, here, for the reason a draft does
