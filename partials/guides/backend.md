@@ -21,6 +21,8 @@ if (!isBackendEnabled()) return <StaticVersion />   // synchronous
 
 When the site has no backend, draw nothing — not a disabled control, not "sign-in unavailable". Render the version that never needed one. The app's own page is the exception, since nothing else is on it: show its title and text, and a line, in words the page can change, that signing in isn't open.
 
+**A site that has a backend can still fail to reach it**, while it's being updated, say, or after it was stopped. `useSession()` is then `anonymous` with an `error` (`kind: 'unavailable'`), and signing in fails the same way; a read answers `absent`, as for any visitor, so nothing else says it. On the app's page, look at `useSession().error` before the sign-in form: say that it can't be reached right now, with a button that calls `refresh()` (the `app` template's `Entrance.jsx`). Your public sections need nothing.
+
 ## The app: one section type, on its page's addresses
 
 A site's signed-in part is one app: a section type that is a React application, on a page the site chooses that owns the path below it (`subroutes: true`; foundation guide, *A page's own addresses*). On a board at `/board`, `/board/members/42` is the app's `/members/42`. Its params configure it, its content gives its name and its words, and its screens are its states. Nobody composes its parts, so a screen is never a section type or a page of its own.
