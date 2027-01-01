@@ -4,7 +4,7 @@
  *
  *   - no `backend_state` key: a backend older than the field, which says nothing — nothing is said,
  *     and it is never read as `null`;
- *   - `null`: the file is how the site's next backend begins — nothing is said;
+ *   - `null`, or `deleted`: the file is how the site's next backend begins — nothing is said;
  *   - any other value, one a backend names later included: a backend was started, and a change to
  *     the file doesn't reach it — said, without promising that the file founds another.
  *
@@ -59,11 +59,12 @@ test('⛔ over an older @uniweb/build, which has none of the comparison, it load
   )
 })
 
-test('the rule: no key says nothing, `null` is not started, any other value is', () => {
+test('the rule: no key says nothing, `null` and `deleted` are not started, any other value is', () => {
   assert.equal(backendStarted(null), null, 'no status read')
   assert.equal(backendStarted({ published: true }), null, 'a backend older than the field')
   assert.equal(backendStarted({ backend_state: null }), false)
-  for (const state of ['requested', 'provisioning', 'active', 'failed', 'suspended', 'decommissioning', 'deleted']) {
+  assert.equal(backendStarted({ backend_state: 'deleted' }), false, 'the one it had is gone')
+  for (const state of ['requested', 'provisioning', 'active', 'failed', 'suspended', 'decommissioning']) {
     assert.equal(backendStarted({ backend_state: state }), true, state)
   }
   assert.equal(backendStarted({ backend_state: 'hibernating' }), true, 'a state a backend names later reads as started')
@@ -117,10 +118,13 @@ test('a push that sends no blueprint, or no site content, says nothing', () => {
   assert.equal(sentBlueprintNote({ status: statusOf('active'), sent: null }), null)
 })
 
-test('⛔ a destroyed backend: the same sentence, and no promise that the file founds another', () => {
-  // A publish starts a backend only where the state reads `null`, so one that was destroyed is not
-  // started again by it.
-  for (const state of ['decommissioning', 'deleted', 'hibernating']) {
+test('⭐ a deleted backend says nothing, as none does: the next one begins as the file then says', async () => {
+  assert.equal(sentBlueprintNote({ status: statusOf('deleted'), sent: rows(CHANGED) }), null)
+  assert.equal(await blueprintCheck({ siteDir: siteWith(FILE.replace('invite_only', 'open')), status: statusOf('deleted') }), null)
+})
+
+test('⛔ a backend being destroyed: the same sentence, and no promise that the file founds another', () => {
+  for (const state of ['decommissioning', 'hibernating']) {
     const lines = sentBlueprintNote({ status: statusOf(state), sent: rows(CHANGED) })
     assert.match(lines[0], STARTED, state)
     assert.doesNotMatch(lines.join(' '), /\bnext\b|\bnew backend\b|\bwill\b|publish again|founds?\b|\bonce it runs\b/i, state)

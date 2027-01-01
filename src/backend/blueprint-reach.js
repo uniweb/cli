@@ -14,12 +14,15 @@
  *               never read it as `null`
  *   `null`      no backend has been started from this site, so the file is how its next one
  *               begins: say nothing
- *   any other   a backend has been started from it (running, being started, stopped, destroyed, or
- *               a state a backend names later), and a changed file no longer reaches it
+ *   `deleted`   the one it had is gone, with its data, and the next one begins as the file then
+ *               says: say nothing, as for `null`
+ *   any other   a backend has been started from it (running, being started, stopped, being
+ *               destroyed, or a state a backend names later), and a changed file no longer reaches it
  *
- * ⛔ NO PROMISE OF ANOTHER BACKEND. A publish starts a backend only where the state reads `null`, so
- * one that was destroyed is not started again by it. Nothing here says the file will found one, and
- * nothing reads a state's name past `null`.
+ * ⛔ NO PROMISE OF ANOTHER BACKEND. When one starts is the backend's to say, so nothing here says
+ * that the file will found one, and no state's name is read but `deleted`. *(Until 2026-12-31 that
+ * one read as started, from the contract's words of the time: that a publish starts no second
+ * backend, which it has done since 2026-11-15.)*
  *
  * ⛔ THE STATE BEFORE THE PUSH. A publish can start the site's first backend once its push has landed,
  * and that start takes the blueprint the push just stored. Read after the publish, the state would say
@@ -67,15 +70,16 @@ export function refusedBlueprintLine(problem) {
 }
 
 /**
- * Whether a backend has been started from the site, by its status: `true` or `false`, or `null` when
- * the status says nothing (none was read, or it comes from a backend older than `backend_state`).
+ * Whether the site has a backend started from it, by its status: `true`, or `false` while the next one
+ * is still to begin (none was ever started, or the last one was deleted), or `null` when the status
+ * says nothing (none was read, or it comes from a backend older than `backend_state`).
  *
  * @param {object|null} status - the site's status reply
  * @returns {boolean|null}
  */
 export function backendStarted(status) {
   if (!status || typeof status !== 'object' || !Object.hasOwn(status, 'backend_state')) return null
-  return status.backend_state !== null
+  return status.backend_state !== null && status.backend_state !== 'deleted'
 }
 
 /** The blueprint the site holds, by its status: its `backend` row's, or undefined for none. */
