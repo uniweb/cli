@@ -142,6 +142,7 @@ import {
   readPaymentRefusal,
   settleRefusal
 } from '../backend/payment-handoff.js'
+import { readPublishRefusal } from '../backend/publish-refusal.js'
 
 const c = {
   reset: '\x1b[0m',
@@ -1008,13 +1009,11 @@ export async function publish(args = []) {
     }
   }
   if (!pubRes.ok) {
-    say.err(`Publish rejected: HTTP ${pubRes.status} ${pubRes.statusText}`)
-    if (pubRes.status === 401 || pubRes.status === 403) {
-      say.dim(
-        "Credentials weren't accepted — run `uniweb login` again."
-      )
-    }
-    if (failedBody) say.dim(failedBody.slice(0, 800))
+    const refused = readPublishRefusal({ status: pubRes.status, statusText: pubRes.statusText, body: failedBody })
+    say.err(refused.headline)
+    for (const line of refused.lines) say.dim(line)
+    for (const line of refused.applied) say.info(line)
+    if (refused.stands) say.dim(refused.stands)
     return { exitCode: 1 }
   }
   let result

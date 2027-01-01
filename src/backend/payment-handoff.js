@@ -44,6 +44,8 @@
  * timeout and then reported "payment was not completed", which was false.
  */
 
+import { NOTHING_LIVE } from './publish-refusal.js'
+
 /**
  * ⛔ THE DOOR IS THE URL, NOT THE REASON — and this replaced a reason allowlist.
  *
@@ -210,7 +212,7 @@ export async function reportPaymentRefusal({ verdict, args = [], say, open, inte
 
   if (verdict.kind !== 'settle') {
     // The push completed before go-live, so the content is safely stored.
-    say.dim('The site is synced as a draft; nothing was made live.')
+    say.dim(NOTHING_LIVE)
     return { opened: false }
   }
 
