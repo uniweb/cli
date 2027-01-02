@@ -14,13 +14,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkSiteAddress } from '../src/commands/doctor.js'
 
-/** A workspace with a `site/`, deploying to `host` when one is given, with a Pages workflow when given. */
-function workspace(t, { host, workflow } = {}) {
+/** A workspace with a `site/`, deploying to `host` when one is given, with a Pages workflow when given, kept on a backend when `synced`. */
+function workspace(t, { host, workflow, synced } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'uniweb-doctor-address-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const sitePath = join(dir, 'site')
   mkdirSync(sitePath)
   if (host) writeFileSync(join(sitePath, 'deploy.yml'), `default: ${host}\ntargets:\n  ${host}:\n    host: ${host}\n`)
+  if (synced) writeFileSync(join(sitePath, 'sync.json'), JSON.stringify({ version: 1, backends: { 'https://uniweb.example.com': { site: { uuid: '01a2d467-3cfd-7e43-b09f-c84554147148' } } } }))
   if (workflow !== undefined) {
     mkdirSync(join(dir, '.github', 'workflows'), { recursive: true })
     writeFileSync(join(dir, '.github', 'workflows', 'deploy-github-pages.yml'), workflow)
@@ -57,6 +58,14 @@ test('⭐ a host that states the address needs no seo.origin', async (t) => {
   }
   const current = workspace(t, { host: 'github-pages', workflow: 'env:\n  UNIWEB_ORIGIN: ${{ steps.pages.outputs.origin }}\n' })
   assert.deepEqual(await issuesFor(current), [])
+})
+
+test('⭐ nor does a site a Uniweb backend keeps, with no deploy.yml here: it was cloned, or is published from the app', async (t) => {
+  assert.deepEqual(await issuesFor(workspace(t, { synced: true })), [])
+  // CONTROL — one that names a host of its own goes there, whoever else keeps it
+  const [issue] = await issuesFor(workspace(t, { synced: true, host: 'cloudflare-pages' }))
+  assert.equal(issue.id, 'site-address-unknown')
+  assert.equal(issue.type, 'warn')
 })
 
 test('an older GitHub Pages workflow is named, with the command that regenerates it', async (t) => {

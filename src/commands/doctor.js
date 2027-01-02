@@ -32,7 +32,7 @@ import {
   findPublicFavicon
 } from '@uniweb/build/site'
 import { listAdapters } from '@uniweb/build/hosts'
-import { RUNTIME_KEYS, writeSiteConfig, readBlueprint, refuseUnreadableBlueprint, blueprintWarnings, mappingMisfits, siteDeclaredTypes, siteSelfScope, BLUEPRINT_FILE } from '@uniweb/build/uwx'
+import { RUNTIME_KEYS, writeSiteConfig, readBlueprint, refuseUnreadableBlueprint, blueprintWarnings, mappingMisfits, siteDeclaredTypes, siteSelfScope, BLUEPRINT_FILE, parseCatalogRef, listSyncedBackends, readBackendState } from '@uniweb/build/uwx'
 import { getCliVersion } from '../versions.js'
 import { readAgentsVersion } from '../utils/agents-stamp.js'
 import { writeJsonPreservingStyle } from '../utils/json-file.js'
@@ -1230,8 +1230,11 @@ function defaultDeployHost(deployYml) {
   return name ? targets[name]?.host || name : null
 }
 
-/** Hosts that state, at build, where they serve a site — so it needs no `seo.origin` of its own. */
+/** Hosts that state where they serve a site — so it needs no `seo.origin` of its own. */
 const ADDRESS_STATING_HOSTS = new Set(['uniweb', 'netlify', 'vercel'])
+
+/** Whether a Uniweb backend keeps this site: one pushed from here, or cloned from there. */
+const keptOnABackend = (sitePath) => listSyncedBackends(sitePath).some((origin) => readBackendState(sitePath, origin).site?.uuid)
 
 /**
  * Where the site lives — what every absolute URL it states is made on: a page's canonical and
@@ -1261,6 +1264,10 @@ export async function checkSiteAddress({ sitePath, siteName, siteYml, workspaceD
   }
   const host = defaultDeployHost(deployYml)
   if (ADDRESS_STATING_HOSTS.has(host)) return
+  // ⭐ A site a Uniweb backend keeps goes live there unless it names another host, and may have been published from the
+  // app, which leaves no `deploy.yml` here. `seo.origin` is read by a static build alone. ⛔ Until 2027-01-01 a site
+  // just cloned was asked for one.
+  if (!host && keptOnABackend(sitePath)) return
 
   const without = 'Without one, no page states a canonical URL, no sitemap.xml is written, and llms.txt links and the image a link preview shows (og:image) are root-relative.'
   if (host === 'github-pages') {
@@ -1294,7 +1301,7 @@ export async function checkSiteAddress({ sitePath, siteName, siteYml, workspaceD
   })
   ;(host ? warn : info)(`[${id}] Nothing states where this site is served`)
   log(`    Set ${colors.green}seo.origin${colors.reset} in site.yml — the origin it is served from, e.g. https://example.com`)
-  log(`    ${colors.dim}A host that states it needs none: the GitHub Pages workflow \`uniweb add ci\` writes, Netlify, Vercel.${colors.reset}`)
+  log(`    ${colors.dim}A host that states it needs none: Uniweb, Netlify, Vercel, and the GitHub Pages workflow \`uniweb add ci\` writes.${colors.reset}`)
   log(`    ${colors.dim}${without}${colors.reset}`)
 }
 
@@ -1934,6 +1941,22 @@ function realOf(path) {
   }
 }
 
+/**
+ * A site's foundation when none of the workspace's answers to its name, as the build reads it (`detectFoundationType`): a
+ * released version, one loaded by its address, or a folder outside the workspace. `{ where }` says which; `{ reason }` is the
+ * resolver's own, for a name nothing answers to.
+ */
+function foundationElsewhere(declared, sitePath) {
+  // A build refuses a released version, and a site synced with a backend names one all the same.
+  if (parseCatalogRef(declared)) return { where: "a released version; its source isn't in this workspace" }
+  try {
+    const found = detectFoundationType(declared, sitePath)
+    return { where: found.type === 'url' ? 'loaded from its address' : `in ${relative(sitePath, found.path)}` }
+  } catch (err) {
+    return { reason: String(err?.message || err) }
+  }
+}
+
 export async function doctor(args = [], { quiet = false } = {}) {
   const before = print
   print = quiet ? () => {} : toConsole
@@ -2105,8 +2128,8 @@ async function runDoctor(args = []) {
   }
 
   if (checkedFoundations.length === 0) {
-    // A site whose foundation is a catalog ref has none here, and its own checks name the ref.
-    if (!focus) warn('No foundations found')
+    // No fault in itself: a site may name a released version, and its own checks say when a name leads nowhere.
+    if (!focus) info('No foundation in this workspace')
   } else {
     success(`Found ${checkedFoundations.length} foundation(s):`)
     for (const f of checkedFoundations) {
@@ -2438,7 +2461,8 @@ async function runDoctor(args = []) {
       fixed
     })
 
-    const foundationName = siteYml.foundation
+    const declared = siteYml.foundation
+    const foundationName = declared && typeof declared === 'object' ? declared.name || declared.url : declared
     if (!foundationName) {
       warn('No foundation specified in site.yml (using runtime loading?)')
       continue
@@ -2488,17 +2512,29 @@ async function runDoctor(args = []) {
         continue
       }
 
+      // ⛔ Until 2027-01-01 only the workspace's own were known here, so a site naming a released version, as one cloned
+      // from the app does, failed this check as soon as it was made.
+      const { where, reason } = foundationElsewhere(declared, sitePath)
+      if (where) {
+        success(`Foundation reference: ${foundationName} (${where})`)
+        continue
+      }
+
       issues.push({
         type: 'error',
         site: siteName,
         message: `Foundation "${foundationName}" not found`
       })
       error(`Foundation "${foundationName}" not found`)
-      log('')
-      log(`  ${colors.dim}Available foundations:${colors.reset}`)
-      for (const f of foundations) {
-        log(`    • ${f.name} (${f.folderName}/)`)
+      if (foundations.length) {
+        log('')
+        log(`  ${colors.dim}Available foundations:${colors.reset}`)
+        for (const f of foundations) {
+          log(`    • ${f.name} (${f.folderName}/)`)
+        }
       }
+      log('')
+      for (const line of reason.split('\n')) log(`  ${colors.dim}${line}${colors.reset}`)
       continue
     }
 
