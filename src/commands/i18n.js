@@ -338,6 +338,7 @@ async function runExtract(siteRoot, config, args) {
         )
       }
       await noteMissingWords(siteRoot, config)
+      await noteUnreadSectionTypes(siteRoot, siteContent)
     } catch (err) {
       error(`Extraction failed: ${err.message}`)
       if (verbose) console.error(err)
@@ -1801,6 +1802,21 @@ async function noteMissingWords(siteRoot, config) {
   } catch {
     // a foundation that doesn't read is reported by the commands that build it
   }
+}
+
+/**
+ * One line for `extract` when the site names a registered foundation whose section types this project
+ * hasn't read. A push or a pull reads them, through the site, so a site never pushed has none, nor does
+ * one that names another version since. What is text in a data block is then told by its fields' names
+ * alone, which leaves out a label called `email` or `status`, and a page in another language shows it
+ * untranslated with nothing to say why.
+ */
+async function noteUnreadSectionTypes(siteRoot, siteContent) {
+  const { foundation } = siteContent.config ?? {}
+  const [{ parseCatalogRef }, { foundationSections }] = await Promise.all([import('@uniweb/build/uwx'), import('@uniweb/build/site')])
+  if (!parseCatalogRef(foundation) || !JSON.stringify(siteContent).includes('"type":"dataBlock"')) return
+  if (await foundationSections(siteRoot)) return
+  log(`\n${colors.yellow}⚠${colors.reset} The section types of ${foundation} haven't been read here yet, so a label named like a code, such as \`email\` or \`status\`, may be left out. \`uniweb push\` reads them: push, then run this again.`)
 }
 
 /**
