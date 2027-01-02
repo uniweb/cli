@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-30T19:54:24.581Z",
+  "generatedAt": "2027-01-02T03:38:30.940Z",
   "packages": {
     "@uniweb/agent": {
       "version": "0.1.11"
@@ -33,7 +33,7 @@
       "version": "1.2.6"
     },
     "@uniweb/projections": {
-      "version": "1.2.23"
+      "version": "1.2.24"
     },
     "@uniweb/runtime": {
       "version": "1.6.41"
