@@ -22,7 +22,9 @@
  *   4. GOES LIVE — POST /dev/site/publish/{uuid}. When the backend answers 402
  *      (the site must be paid for first), it opens the settlement URL the
  *      backend hands over, verbatim, and stops; the content is already synced,
- *      so the author settles and runs publish again (payment-handoff.js).
+ *      so the author settles and runs publish again (payment-handoff.js). When
+ *      the site's own backend isn't running yet, it asks again until it is, for
+ *      up to three minutes (publish-refusal.js).
  *
  * Distinct from `uniweb deploy` (third-party hosts) and `uniweb register`
  * (foundation code → catalog). For a self-contained artifact, see `uniweb export`.
@@ -142,7 +144,7 @@ import {
   readPaymentRefusal,
   settleRefusal
 } from '../backend/payment-handoff.js'
-import { readPublishRefusal } from '../backend/publish-refusal.js'
+import { askWhileBackendStarts, readPublishRefusal } from '../backend/publish-refusal.js'
 
 const c = {
   reset: '\x1b[0m',
@@ -967,12 +969,11 @@ export async function publish(args = []) {
   // 7. Go live — make the just-pushed composite live (its current backend state).
   const siteContent = JSON.parse(await readFile(contentPath, 'utf8'))
   const languages = languagesFromContent(siteContent, dirname(contentPath))
+  const goLive = (more) => client.publishSite(siteUuid, { ...(languages ? { languages } : {}), ...more })
   say.info(`Publishing to ${c.dim}${client.origin}${c.reset} …`)
   let pubRes
   try {
-    pubRes = await client.publishSite(siteUuid, {
-      ...(languages ? { languages } : {})
-    })
+    pubRes = await goLive()
   } catch (err) {
     say.err(describeRequestError(err, client.origin))
     if (!(err instanceof WorkspaceMismatchError))
@@ -981,6 +982,8 @@ export async function publish(args = []) {
   }
   // The body of a publish that did not go through — read once, and kept for the report below.
   let failedBody = ''
+  // What it had changed in what the site pays for, where that was said before the report.
+  let said = []
   if (!pubRes.ok) {
     failedBody = await pubRes.text().catch(() => '')
 
@@ -1000,16 +1003,26 @@ export async function publish(args = []) {
         verdict: refusal,
         args,
         say,
-        republish: (token, { unattended } = {}) =>
-          client.publishSite(siteUuid, { ...(languages ? { languages } : {}), confirm: token, unattended })
+        republish: (token, { unattended } = {}) => goLive({ confirm: token, unattended })
       })
       if ('exitCode' in settled) return { exitCode: settled.exitCode }
       pubRes = settled.response
       failedBody = settled.body ?? ''
     }
+
+    // ⭐ Held back only because the site's own backend isn't running yet: asked for again until it is.
+    try {
+      const last = await askWhileBackendStarts({ response: pubRes, body: failedBody, publish: () => goLive(), say })
+      pubRes = last.response
+      failedBody = last.body
+      said = last.said
+    } catch (err) {
+      say.err(describeRequestError(err, client.origin))
+      return { exitCode: 1 }
+    }
   }
   if (!pubRes.ok) {
-    const refused = readPublishRefusal({ status: pubRes.status, statusText: pubRes.statusText, body: failedBody })
+    const refused = readPublishRefusal({ status: pubRes.status, statusText: pubRes.statusText, body: failedBody, said })
     say.err(refused.headline)
     for (const line of refused.lines) say.dim(line)
     for (const line of refused.applied) say.info(line)

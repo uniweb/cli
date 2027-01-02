@@ -80,7 +80,7 @@ A site can be in more than one place. `publish` makes a change live on Cloud, `g
 
 **`services:` in `site.yml`** is both the site's declaration and, on a pushed/published site, what you ask the host for — see the services guide for the format. A change that needs payment is settled in the app (`publish` opens it).
 
-**A site that asks for its own backend (`services: { backend: true }`) goes live once that backend runs.** Starting one takes about a minute, and up to 15 where a server has to be opened for it, so a first `publish` may be refused meanwhile. Nothing went live, and what you pushed is kept: run `uniweb publish` again. ⛔ Don't set `backend: false` to get through. The site would go live without its accounts and all they open, with a green `✓ Published`, and the backend is billed all the same. That choice is the person's.
+**A site that asks for its own backend (`services: { backend: true }`) goes live once that backend runs.** Starting one takes about a minute, and `publish` waits for it, up to three: let it run. Where a server has to be opened for it, it can take 15, and `publish` stops, saying so. Nothing went live, and what you pushed is kept: run `uniweb publish` again. ⛔ Don't set `backend: false` to get through. The site would go live without its accounts and all they open, with a green `✓ Published`, and the backend is billed all the same. That choice is the person's.
 
 **The Cloud also provides a real backend for structured data**: a database per registered schema, and a CMS that edits page content and typed data entities. Either side can publish; the same foundation and site run under `dev`, `export`, or CI with no account.
 

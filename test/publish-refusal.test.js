@@ -11,7 +11,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { NOTHING_LIVE, readPublishRefusal } from '../src/backend/publish-refusal.js'
+import { NOTHING_LIVE, askWhileBackendStarts, readPublishRefusal } from '../src/backend/publish-refusal.js'
 import { readPaymentRefusal, settleRefusal } from '../src/backend/payment-handoff.js'
 
 const STARTING = "this site's own backend is being started, which takes about a minute"
@@ -105,6 +105,95 @@ test('⭐ a change confirmed at the terminal, then a publish held back: both are
   const r = readPublishRefusal({ status: settled.response.status, body: settled.body })
   assert.equal(r.headline, STARTING)
   assert.deepEqual(r.applied, [CHARGE])
+})
+
+// ─── The site's own backend isn't running yet: asked for again ───────────────
+
+const answer = (status, more) =>
+  new Response(problem(status, more), { status, headers: { 'content-type': 'application/problem+json' } })
+const starting = (more) => answer(409, { detail: STARTING, reason: 'backend_starting', state: 'provisioning', ...more })
+const live = () => new Response(JSON.stringify({ status: 'delivered' }), { status: 200 })
+
+/** Publish against `answers`, each `[response, seconds the door holds it]`, on a clock of its own. */
+async function publishAgainst(...answers) {
+  let clock = 0
+  const lines = []
+  const say = Object.fromEntries(['ok', 'info', 'warn', 'err', 'dim'].map((k) => [k, (m) => lines.push(m)]))
+  let asked = 0
+  const publish = async () => {
+    const next = answers[Math.min(asked++, answers.length - 1)]
+    const [make, held = 0] = Array.isArray(next) ? next : [next]
+    clock += held * 1000
+    return make()
+  }
+  const response = await publish()
+  const began = clock
+  const body = response.ok ? '' : await response.text()
+  const last = await askWhileBackendStarts({ response, body, publish, say, now: () => clock, sleep: async (ms) => void (clock += ms) })
+  return { ...last, lines, asked, waited: (clock - began) / 1000 }
+}
+
+test('⭐ it goes live by itself once the backend runs, and says once what it waits for', async () => {
+  const out = await publishAgainst([starting, 30], [starting, 30], [live, 10])
+  assert.equal(out.response.status, 200)
+  assert.equal(out.asked, 3)
+  assert.equal(out.lines.length, 2)
+  assert.match(out.lines[0], /own backend isn't running yet/)
+})
+
+test('⭐ what it changed in what the site pays for is said before the wait, once, and holds if it runs out of time', async () => {
+  const paid = () => starting({ applied: [CHARGE] })
+  const through = await publishAgainst(paid, starting, live)
+  assert.equal(through.lines[0], CHARGE)
+  assert.equal(through.lines.filter((l) => l === CHARGE).length, 1)
+
+  const late = await publishAgainst(paid, starting)
+  const r = readPublishRefusal({ status: late.response.status, body: late.body, said: late.said })
+  assert.deepEqual(r.applied, [], 'not said twice')
+  assert.match(r.stands, /^That change .* stands/)
+})
+
+test('⭐ it waits three minutes at most, held by the door or answered at once, then says it as a refusal', async () => {
+  for (const [held, least] of [[30, 150], [0, 177]]) {
+    const out = await publishAgainst([starting, held])
+    assert.equal(out.response.status, 409)
+    assert.ok(out.waited <= 180 && out.waited >= least, `held ${held}: waited ${out.waited}`)
+    assert.equal(readPublishRefusal({ status: 409, body: out.body, said: out.said }).headline, STARTING)
+  }
+})
+
+test('⛔ nothing else is asked for again, at first or after a wait', async () => {
+  const others = {
+    'another reason': () => answer(409, { detail: STARTING, reason: 'sandbox_not_cleared' }),
+    'no reason': () => answer(409, { detail: STARTING }),
+    'owed': () => answer(402, { detail: 'owed', reason: 'pending_request' }),
+    'no document': () => new Response('<html>', { status: 409 }),
+    'a backend that failed': () => answer(503, { detail: 'busy', reason: 'backend_starting' }),
+  }
+  for (const [name, make] of Object.entries(others)) {
+    const first = await publishAgainst(make)
+    assert.equal(first.asked, 1, name)
+    assert.deepEqual(first.lines, [], name)
+    const later = await publishAgainst(starting, make)
+    assert.equal(later.asked, 2, name)
+    assert.equal(later.response.status, make().status, name)
+    assert.equal(later.body, await make().text(), name)
+  }
+})
+
+test('a request that fails while it waits reaches the caller', async () => {
+  const broken = () => Promise.reject(new Error('socket hang up'))
+  await assert.rejects(publishAgainst(starting, broken), /socket hang up/)
+})
+
+test('⭐ publish asks again after a change confirmed at the terminal too, and without the confirmation', () => {
+  const src = readFileSync(new URL('../src/commands/publish.js', import.meta.url), 'utf8')
+  const settled = src.indexOf('await settleRefusal(')
+  const again = src.indexOf('await askWhileBackendStarts(')
+  const report = src.indexOf('const refused = readPublishRefusal(')
+  assert.ok(settled > 0 && settled < again && again < report)
+  assert.match(src.slice(again, report), /publish: \(\) => goLive\(\),/)
+  assert.match(src.slice(report, report + 200), /\bsaid\b/)
 })
 
 test('publish prints it, and stops', () => {
